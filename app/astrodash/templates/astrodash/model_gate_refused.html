@@ -11,6 +11,14 @@
   heading and message.
 {% endcomment %}
 
+{% comment %}
+  No usage-recording banner here: its form carries a CSRF token that differs on
+  every response, and this page must be byte-identical whatever the reason for
+  the refusal, so that it reveals nothing about the link. The banner appears on
+  the next page the visitor opens.
+{% endcomment %}
+{% block usage_consent_banner %}{% endblock %}
+
 {% block content %}
 <div class="container mt-5" style="max-width: 520px;">
     <div class="card shadow-sm" id="model-gate-refused">

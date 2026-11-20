@@ -173,6 +173,23 @@ def team_members(request):
     )
 
 
+def privacy(request: HttpRequest) -> HttpResponse:
+    """Render the privacy notice, with the control to change the choice.
+
+    Args:
+        request: The incoming request.
+
+    Returns:
+        The rendered notice. A visitor who accepted is shown their visitor ID,
+        which they quote when asking for their records to be erased.
+    """
+    return render(
+        request,
+        "astrodash/privacy.html",
+        {"usage_visitor_id": usage_consent_cookies.verified_visitor_id(request)},
+    )
+
+
 def leaderboard(request):
     """Render standings for listed models on the monthly WISeREP challenge.
 
