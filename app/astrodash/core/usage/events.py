@@ -58,14 +58,23 @@ class _Recorder:
     timestamps: TimestampSource
 
 
-@functools.lru_cache(maxsize=1)
-def _recorder() -> Optional[_Recorder]:
-    """Build the recorder once per process, or ``None`` when recording is off."""
-    state = recording_state()
-    if not state.enabled:
-        return None
-    config = state.config
-    client = InfluxClient(
+def client_for(
+    config: UsageConfig,
+    *,
+    read_timeout: Optional[float] = None,
+    pause_seconds: Optional[float] = None,
+) -> InfluxClient:
+    """Build an InfluxDB client from the usage configuration.
+
+    Args:
+        config: The usage configuration.
+        read_timeout: Overrides the configured read limit.
+        pause_seconds: Overrides the configured pause after a failure.
+
+    Returns:
+        A client for the configured database.
+    """
+    return InfluxClient(
         url=config.url,
         database=config.database,
         username=config.username,
@@ -73,10 +82,22 @@ def _recorder() -> Optional[_Recorder]:
         retention_policy=config.retention_policy,
         cert_pair=config.cert_pair,
         connect_timeout=config.connect_timeout,
-        read_timeout=config.read_timeout,
-        pause_seconds=config.pause_seconds,
+        read_timeout=config.read_timeout if read_timeout is None else read_timeout,
+        pause_seconds=config.pause_seconds if pause_seconds is None else pause_seconds,
     )
-    return _Recorder(config=config, client=client, timestamps=TimestampSource())
+
+
+@functools.lru_cache(maxsize=1)
+def _recorder() -> Optional[_Recorder]:
+    """Build the recorder once per process, or ``None`` when recording is off."""
+    state = recording_state()
+    if not state.enabled:
+        return None
+    return _Recorder(
+        config=state.config,
+        client=client_for(state.config),
+        timestamps=TimestampSource(),
+    )
 
 
 @functools.lru_cache(maxsize=1)

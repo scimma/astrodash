@@ -16,11 +16,10 @@ from typing import Any
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
 from astrodash.core.usage.config import recording_state
+from astrodash.core.usage.events import client_for
 from astrodash.core.usage.report import Figures, compute_figures
 from astrodash.infrastructure.usage.influx_client import InfluxClient, InfluxQueryError
 
-# Queries may page through many rows, so they get a longer read limit than
-# the writer's.
 QUERY_READ_TIMEOUT_SECONDS = 60.0
 
 
@@ -37,17 +36,8 @@ def build_query_client() -> InfluxClient:
     state = recording_state()
     if not state.enabled:
         raise CommandError(f"Cannot read usage events: {state.reason}")
-    config = state.config
-    return InfluxClient(
-        url=config.url,
-        database=config.database,
-        username=config.username,
-        password=config.password,
-        retention_policy=config.retention_policy,
-        cert_pair=config.cert_pair,
-        connect_timeout=config.connect_timeout,
-        read_timeout=QUERY_READ_TIMEOUT_SECONDS,
-        pause_seconds=0.0,
+    return client_for(
+        state.config, read_timeout=QUERY_READ_TIMEOUT_SECONDS, pause_seconds=0.0
     )
 
 
@@ -96,13 +86,18 @@ class Command(BaseCommand):
             rows = build_query_client().query_events(environment, start, end)
         except InfluxQueryError as exc:
             raise CommandError(f"Reading usage events failed: {exc}") from None
-        self._print(compute_figures(rows, environment), environment, options)
+        self._print(
+            compute_figures(rows, environment),
+            environment,
+            options["start"],
+            options["end"],
+        )
 
-    def _print(self, figures: Figures, environment: str, options: dict) -> None:
+    def _print(self, figures: Figures, environment: str, start: str, end: str) -> None:
         write = self.stdout.write
         write(
-            f"Usage figures for {environment}, {options['start']} up to "
-            f"{options['end']} (end date excluded)\n"
+            f"Usage figures for {environment}, {start} up to "
+            f"{end} (end date excluded)\n"
         )
         write(
             f"In the reporting year AstroDash served {figures.classifications} "

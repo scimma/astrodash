@@ -12,7 +12,7 @@ import ipaddress
 import os
 import threading
 from dataclasses import dataclass
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Dict, Optional
 
 import maxminddb
 
@@ -90,7 +90,7 @@ class NetworkLookup:
         """
         self._paths = {"country": country_path, "asn": asn_path}
         self._opener = opener
-        self._readers: dict = {}
+        self._readers: Dict[str, Any] = {}
         self._lock = threading.Lock()
 
     def _reader(self, name: str) -> Optional[Any]:
@@ -103,7 +103,7 @@ class NetworkLookup:
             reader = self._readers[name]
         return None if reader is _UNAVAILABLE else reader
 
-    def _record(self, name: str, address: str) -> dict:
+    def _record(self, name: str, address: str) -> Dict[str, Any]:
         reader = self._reader(name)
         if reader is None:
             return {}

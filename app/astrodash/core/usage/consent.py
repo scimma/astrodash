@@ -23,7 +23,7 @@ import logging
 import secrets
 import threading
 import time
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Mapping, Optional
 
 from django.core import signing
 from django.http import HttpResponse
@@ -87,6 +87,10 @@ class IssueLimiter:
 _limiter = IssueLimiter()
 
 
+def _cookies(request: Any) -> Mapping[str, str]:
+    return getattr(request, "COOKIES", None) or {}
+
+
 def _signer() -> signing.Signer:
     return signing.Signer(salt=VISITOR_SALT)
 
@@ -111,7 +115,7 @@ def verified_visitor_id(request: Any) -> Optional[str]:
         The visitor ID when the choice cookie says accepted and the visitor
         cookie verifies; otherwise ``None``.
     """
-    cookies = getattr(request, "COOKIES", None) or {}
+    cookies = _cookies(request)
     if cookies.get(CONSENT_COOKIE) != ACCEPTED:
         return None
     return _unsign(cookies.get(VISITOR_COOKIE))
@@ -129,7 +133,7 @@ def consent_state(request: Any) -> str:
     """
     if verified_visitor_id(request):
         return ACCEPTED
-    cookies = getattr(request, "COOKIES", None) or {}
+    cookies = _cookies(request)
     if cookies.get(CONSENT_COOKIE) == DECLINED:
         return DECLINED
     return UNANSWERED
@@ -163,7 +167,7 @@ def apply_choice(request: Any, action: str, response: HttpResponse) -> None:
         response.delete_cookie(VISITOR_COOKIE, samesite="Lax")
         _set_cookie(response, CONSENT_COOKIE, DECLINED)
         return
-    if _unsign(request.COOKIES.get(VISITOR_COOKIE)) is None:
+    if _unsign(_cookies(request).get(VISITOR_COOKIE)) is None:
         if not _limiter.allow(get_settings().usage_visitor_id_cap_per_hour):
             logger.warning(
                 "Visitor ID not issued: the hourly cap for this process is reached"

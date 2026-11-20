@@ -37,8 +37,6 @@ def _announce_usage_recording(app_settings: "Settings") -> None:
         ):
             message += "; network lookup files present"
         else:
-            # Recording works, but identified events carry no country or
-            # network owner until the data files are installed.
             message += (
                 "; network lookup files missing (ASTRODASH_USAGE_COUNTRY_DB_PATH, "
                 "ASTRODASH_USAGE_ASN_DB_PATH)"
