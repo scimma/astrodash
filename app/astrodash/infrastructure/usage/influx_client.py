@@ -20,15 +20,39 @@ the library default; nothing here disables it.
 
 import logging
 import time
-from typing import Callable, Optional, Sequence, Tuple
+from datetime import datetime, timezone
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import requests
 
 from astrodash.infrastructure.usage import USAGE_LOGGER_NAME
+from astrodash.infrastructure.usage.line_protocol import MEASUREMENT
 
 logger = logging.getLogger(USAGE_LOGGER_NAME)
 
 WRITE_PATH = "/write"
+QUERY_PATH = "/query"
+
+# Rows read per query. InfluxDB 1.x returns at most 10,000 rows from one
+# non-chunked query by default, so reads page through with LIMIT and OFFSET.
+QUERY_PAGE_ROWS = 10000
+
+
+class InfluxQueryError(Exception):
+    """Raised when a read from InfluxDB fails.
+
+    The message names the kind of failure only, never a credential or a
+    response body.
+    """
+
+
+def _influxql_string(value: str) -> str:
+    """Quote a value as an InfluxQL string literal."""
+    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def _rfc3339(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class InfluxClient:
@@ -134,3 +158,66 @@ class InfluxClient:
             "Dropped %d usage events: InfluxDB answered HTTP %d", count, status
         )
         return False
+
+    def query_events(
+        self, environment: str, start: datetime, end: datetime
+    ) -> List[Dict[str, Any]]:
+        """Read every usage event of one environment in a time range.
+
+        Args:
+            environment: The environment tag to select, e.g. ``"prod"``.
+            start: Inclusive start of the range.
+            end: Exclusive end of the range.
+
+        Returns:
+            One mapping per event, from column name (tags and fields, plus
+            ``time`` in nanoseconds) to value; absent values are ``None``.
+
+        Raises:
+            InfluxQueryError: If any page of the read fails.
+        """
+        source = f'"{MEASUREMENT}"'
+        if self._retention_policy:
+            source = f'"{self._retention_policy}".{source}'
+        base = (
+            f'SELECT * FROM {source} WHERE "environment" = '
+            f"{_influxql_string(environment)} AND time >= '{_rfc3339(start)}' "
+            f"AND time < '{_rfc3339(end)}'"
+        )
+        rows: List[Dict[str, Any]] = []
+        offset = 0
+        while True:
+            page = self._query(f"{base} LIMIT {QUERY_PAGE_ROWS} OFFSET {offset}")
+            rows.extend(page)
+            if len(page) < QUERY_PAGE_ROWS:
+                return rows
+            offset += QUERY_PAGE_ROWS
+
+    def _query(self, statement: str) -> List[Dict[str, Any]]:
+        try:
+            response = self._session.get(
+                self._url + QUERY_PATH,
+                params={"db": self._database, "q": statement, "epoch": "ns"},
+                auth=self._auth,
+                cert=self._cert_pair,
+                timeout=self._timeout,
+            )
+        except requests.RequestException as exc:
+            raise InfluxQueryError(
+                f"InfluxDB unreachable ({type(exc).__name__})"
+            ) from None
+        if response.status_code != 200:
+            raise InfluxQueryError(f"InfluxDB answered HTTP {response.status_code}")
+        try:
+            results = response.json().get("results") or []
+        except ValueError:
+            raise InfluxQueryError("InfluxDB returned a response that is not JSON")
+        rows: List[Dict[str, Any]] = []
+        for result in results:
+            if result.get("error"):
+                raise InfluxQueryError("InfluxDB rejected the query")
+            for series in result.get("series") or []:
+                columns = series.get("columns") or []
+                for values in series.get("values") or []:
+                    rows.append(dict(zip(columns, values)))
+        return rows
