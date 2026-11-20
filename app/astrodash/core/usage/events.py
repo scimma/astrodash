@@ -21,9 +21,13 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Mapping, Optional
 
+from astrodash.config.settings import get_settings
+from astrodash.core.usage import consent
+from astrodash.core.usage.client_address import client_address
 from astrodash.core.usage.config import UsageConfig, recording_state
 from astrodash.infrastructure.usage import USAGE_LOGGER_NAME
 from astrodash.infrastructure.usage.influx_client import InfluxClient
+from astrodash.infrastructure.usage.network_lookup import NetworkLookup
 from astrodash.infrastructure.usage.line_protocol import (
     Point,
     TimestampSource,
@@ -75,6 +79,13 @@ def _recorder() -> Optional[_Recorder]:
     return _Recorder(config=config, client=client, timestamps=TimestampSource())
 
 
+@functools.lru_cache(maxsize=1)
+def network_lookup() -> NetworkLookup:
+    """Return the process-wide lookup over the DB-IP files on the data volume."""
+    settings = get_settings()
+    return NetworkLookup(settings.usage_country_db_path, settings.usage_asn_db_path)
+
+
 def record(request: Any, event: str, surface: str, fields: Mapping[str, Any]) -> None:
     """Add one usage event to the current request's buffer.
 
@@ -95,9 +106,19 @@ def record(request: Any, event: str, surface: str, fields: Mapping[str, Any]) ->
         "surface": surface,
         "identified": "no",
     }
+    fields = {**fields, "count": 1}
+    # Scripts and API callers never see the consent banner, so their events
+    # stay anonymous whatever cookies they send. A browser's event carries
+    # identity only with a verified accept, and only then is its address
+    # looked up; the address itself goes no further than the lookup.
+    visitor_id = consent.verified_visitor_id(request) if surface == SURFACE_UI else None
+    if visitor_id:
+        tags.update(identified="yes", visitor=visitor_id)
+        network = network_lookup().lookup(client_address(request))
+        fields.update(country=network.country, network_owner=network.owner)
     point = Point(
         tags=tags,
-        fields={**fields, "count": 1},
+        fields=fields,
         timestamp_ns=recorder.timestamps.next_ns(),
     )
     points = getattr(_buffer, "points", None)
