@@ -344,8 +344,9 @@ def usage_consent(request: HttpRequest) -> HttpResponse:
             an optional ``next`` path on this site.
 
     Returns:
-        A redirect or a 204 carrying the consent cookies, or 400 for an
-        unknown action.
+        A redirect or a 204 carrying the consent cookies, 400 for an unknown
+        action, or 429 to page script when an accept could not issue a
+        visitor ID because the hourly cap is reached.
     """
     action = request.POST.get("action", "")
     if action not in usage_consent_cookies.ACTIONS:
@@ -364,7 +365,11 @@ def usage_consent(request: HttpRequest) -> HttpResponse:
         ):
             target = reverse("astrodash:landing_page")
         response = HttpResponseRedirect(target)
-    usage_consent_cookies.apply_choice(request, action, response)
+    if not usage_consent_cookies.apply_choice(request, action, response):
+        if response.status_code == 204:
+            # The choice was not recorded, so the banner script must keep the
+            # banner up rather than remove it.
+            return HttpResponse(status=429)
     return response
 
 

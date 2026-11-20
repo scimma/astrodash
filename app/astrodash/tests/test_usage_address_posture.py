@@ -58,6 +58,22 @@ class AddressPostureTests(SimpleTestCase):
         )
 
 
+class ExemptMiddlewareTests(SimpleTestCase):
+    def test_the_exempt_middleware_module_is_not_wired_in(self):
+        """Its exemption holds only while nothing runs it."""
+        from django.conf import settings
+
+        self.assertFalse(
+            [
+                name
+                for name in settings.MIDDLEWARE
+                if name.startswith("astrodash.core.middleware")
+            ],
+            "astrodash.core.middleware reads and logs the visitor's address; "
+            "route it through client_address before wiring it in",
+        )
+
+
 class GuardPatternsTests(SimpleTestCase):
     def _hits_for(self, source: str) -> List[Tuple[str, int, str]]:
         with tempfile.TemporaryDirectory() as tmp:

@@ -33,8 +33,8 @@ logger = logging.getLogger(USAGE_LOGGER_NAME)
 WRITE_PATH = "/write"
 QUERY_PATH = "/query"
 
-# Rows read per query. InfluxDB 1.x returns at most 10,000 rows from one
-# non-chunked query by default, so reads page through with LIMIT and OFFSET.
+# Rows read per query. A server may cap the rows one non-chunked query
+# returns, so reads page through with LIMIT and OFFSET in pages this size.
 QUERY_PAGE_ROWS = 10000
 
 
@@ -56,7 +56,11 @@ def _rfc3339(moment: datetime) -> str:
 
 
 class InfluxClient:
-    """A best-effort writer for one InfluxDB database."""
+    """Writes usage events best effort, and reads them back for the report.
+
+    Writes never raise. Reads, used only by the ``usage_report`` command,
+    raise :class:`InfluxQueryError`.
+    """
 
     def __init__(
         self,

@@ -150,7 +150,7 @@ def _set_cookie(response: HttpResponse, name: str, value: str) -> None:
     )
 
 
-def apply_choice(request: Any, action: str, response: HttpResponse) -> None:
+def apply_choice(request: Any, action: str, response: HttpResponse) -> bool:
     """Set or clear the consent cookies on a response for one choice.
 
     Accepting issues a new ID only when the request has no valid one, and only
@@ -162,16 +162,21 @@ def apply_choice(request: Any, action: str, response: HttpResponse) -> None:
         request: The request carrying the choice.
         action: One of :data:`ACTIONS`.
         response: The response to set cookies on.
+
+    Returns:
+        False when an accept was refused because the cap is reached, so no
+        cookie was set; True otherwise.
     """
     if action != ACTION_ACCEPT:
         response.delete_cookie(VISITOR_COOKIE, samesite="Lax")
         _set_cookie(response, CONSENT_COOKIE, DECLINED)
-        return
+        return True
     if _unsign(_cookies(request).get(VISITOR_COOKIE)) is None:
         if not _limiter.allow(get_settings().usage_visitor_id_cap_per_hour):
             logger.warning(
                 "Visitor ID not issued: the hourly cap for this process is reached"
             )
-            return
+            return False
         _set_cookie(response, VISITOR_COOKIE, _signer().sign(secrets.token_hex(16)))
     _set_cookie(response, CONSENT_COOKIE, ACCEPTED)
+    return True

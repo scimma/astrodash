@@ -281,3 +281,15 @@ class IssueCapTests(ConsentTestCase):
             clock[0] += 3600
             fourth = self.choose("accept", client=Client())
             self.assertIn(consent.VISITOR_COOKIE, fourth.cookies)
+
+
+class ScriptOverCapTests(ConsentTestCase):
+    def test_script_accept_over_the_cap_is_refused_without_cookies(self):
+        limiter = consent.IssueLimiter()
+        with mock.patch.object(consent, "_limiter", limiter), mock.patch.dict(
+            os.environ, {"ASTRODASH_USAGE_VISITOR_ID_CAP_PER_HOUR": "0"}
+        ):
+            response = self.choose("accept", HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        self.assertEqual(response.status_code, 429)
+        self.assertNotIn(consent.VISITOR_COOKIE, response.cookies)
+        self.assertNotIn(consent.CONSENT_COOKIE, response.cookies)

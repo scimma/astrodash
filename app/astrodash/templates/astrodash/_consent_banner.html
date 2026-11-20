@@ -25,10 +25,20 @@ response that produced it and a redirect would discard it.
   var banner = document.getElementById("usage-consent-banner");
   var form = banner && banner.querySelector("form");
   if (!form || !window.fetch || !window.FormData) return;
+  var buttons = form.querySelectorAll("button");
+  var setBusy = function (busy) {
+    for (var i = 0; i < buttons.length; i++) buttons[i].disabled = busy;
+  };
+  var pending = false;
   form.addEventListener("submit", function (event) {
     var button = event.submitter;
     if (!button || !button.value) return;
     event.preventDefault();
+    // One choice at a time: a second click while the first is in flight
+    // could otherwise land after it and override it.
+    if (pending) return;
+    pending = true;
+    setBusy(true);
     var body = new FormData(form);
     body.set("action", button.value);
     var plainPost = function () {
@@ -45,8 +55,18 @@ response that produced it and a redirect would discard it.
       credentials: "same-origin",
       headers: {"X-Requested-With": "XMLHttpRequest"}
     }).then(function (response) {
-      if (response.status === 204) banner.remove();
-      else plainPost();
+      if (response.status === 204) {
+        banner.remove();
+      } else if (response.status === 429) {
+        var note = banner.querySelector(".usage-consent-busy") || document.createElement("span");
+        note.className = "usage-consent-busy ml-2 my-1 text-muted";
+        note.textContent = "We could not record your choice just now. Please try again later.";
+        form.appendChild(note);
+        pending = false;
+        setBusy(false);
+      } else {
+        plainPost();
+      }
     }).catch(plainPost);
   });
 })();
