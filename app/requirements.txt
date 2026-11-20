@@ -19,6 +19,8 @@ django-tables2==2.7.5
 djangorestframework==3.16.1
 django-cors-headers==4.6.0
 gunicorn==23.0.0
+# Reads the DB-IP Lite country and ASN files for usage recording.
+maxminddb==2.8.2
 minio==7.2.15
 mozilla-django-oidc==4.0.1
 pydantic==2.9.2
