@@ -21,6 +21,7 @@ missing or have changed.
 | Spectra | `init/data/spectra/` | `/mnt/astrodash-data/spectra/` | JSON spectrum example files |
 | Explorer | `init/data/explorer/` | `/mnt/astrodash-data/explorer/` | Spectral twins embeddings, PCA, and UMAP data; the DAEP twins bundles under `daep/`, `daep_observer_frame/` and `daep_multi_object/`, and the literature-phase catalog under `daep_literature/` (see [Publishing a DAEP spectral twins bundle](#publishing-a-daep-spectral-twins-bundle)) |
 | User models | `init/data/user_models/` | `/mnt/astrodash-data/user_models/` | User-uploaded trained models |
+| Network lookup | `init/data/geoip/` | `/mnt/astrodash-data/geoip/` | DB-IP Lite country and ASN files (`dbip-country-lite.mmdb`, `dbip-asn-lite.mmdb`) that turn a consenting visitor's address into a country and a network owner for usage metrics (see [Usage Metrics](usage-metrics.md)) |
 
 ### S3 bucket configuration
 
@@ -59,6 +60,23 @@ For example, to add new explorer data files:
 mc cp /path/to/new_embeddings.npy /path/to/new_payload.json \
   js-blast/astrodash/init/data/explorer/
 ```
+
+To add or refresh the network lookup files, download the current DB-IP Lite
+"IP to Country" and "IP to ASN" databases in MMDB format from
+<https://db-ip.com/db/lite.php>, decompress them, and upload them under the
+names the app expects:
+
+```bash
+gunzip dbip-country-lite-*.mmdb.gz dbip-asn-lite-*.mmdb.gz
+cp dbip-country-lite-*.mmdb dbip-country-lite.mmdb
+cp dbip-asn-lite-*.mmdb dbip-asn-lite.mmdb
+mc cp dbip-country-lite.mmdb dbip-asn-lite.mmdb \
+  js-blast/astrodash/init/data/geoip/
+```
+
+The licence (CC BY 4.0) allows the files in the public bucket and image, and
+requires the attribution the privacy page carries. Refresh them when a release
+is cut; DB-IP publishes new files monthly.
 
 ### Updating existing files
 
