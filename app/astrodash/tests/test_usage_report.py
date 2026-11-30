@@ -1,7 +1,7 @@
 """The usage report turns event rows into the funding-report figures."""
 
 import io
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from django.core.management import call_command
@@ -23,7 +23,7 @@ def cls(
     env=PROD,
     owner="Example University",
     country="US",
-    **extra
+    **extra,
 ):
     row = {
         "environment": env,
@@ -180,14 +180,56 @@ class FakeClient:
         return self.rows
 
 
+class ExpiryTests(SimpleTestCase):
+    NOW = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+
+    def test_a_period_inside_retention_has_no_cutoff(self):
+        start = datetime(2026, 11, 1, tzinfo=timezone.utc)
+        self.assertIsNone(command_module.expired_before(start, 90, self.NOW))
+
+    def test_a_period_reaching_past_retention_names_the_cutoff(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        self.assertEqual(
+            command_module.expired_before(start, 90, self.NOW),
+            datetime(2026, 9, 2, 12, 0, tzinfo=timezone.utc),
+        )
+
+
 class CommandTests(SimpleTestCase):
-    def run_command(self, client, *args):
+    def run_command(self, client, *args, stderr=None):
         out = io.StringIO()
         with mock.patch.object(
             command_module, "build_query_client", return_value=client
         ):
-            call_command("usage_report", *args, stdout=out)
+            call_command("usage_report", *args, stdout=out, stderr=stderr)
         return out.getvalue()
+
+    def test_a_period_past_retention_warns_and_still_reports(self):
+        err = io.StringIO()
+        out = self.run_command(
+            FakeClient([cls("v1")]),
+            "--start",
+            "2000-01-01",
+            "--end",
+            "2000-02-01",
+            stderr=err,
+        )
+        self.assertIn("events are kept 90 days", err.getvalue())
+        self.assertIn("have been deleted", err.getvalue())
+        self.assertIn("served 1 classifications", out)
+
+    def test_a_recent_period_has_no_warning(self):
+        err = io.StringIO()
+        today = datetime.now(timezone.utc)
+        self.run_command(
+            FakeClient([]),
+            "--start",
+            f"{today:%Y-%m-%d}",
+            "--end",
+            f"{today + timedelta(days=1):%Y-%m-%d}",
+            stderr=err,
+        )
+        self.assertEqual(err.getvalue(), "")
 
     def test_prints_each_figure_against_its_sentence(self):
         rows = [cls("v1"), cls("v2", source="upload"), sel("SN 1998bw", "v1")]

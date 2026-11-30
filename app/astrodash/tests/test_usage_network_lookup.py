@@ -163,11 +163,15 @@ class StartupLookupLineTests(SimpleTestCase):
             ASTRODASH_USAGE_COUNTRY_DB_PATH="/nonexistent/country.mmdb",
             ASTRODASH_USAGE_ASN_DB_PATH="/nonexistent/asn.mmdb",
         )
-        with mock.patch.dict(os.environ, env, clear=False), self.assertLogs(
-            USAGE_LOGGER_NAME, level="INFO"
-        ) as logs:
+        from astrodash.core.usage import events
+
+        no_policies = mock.Mock(retention_policies=mock.Mock(return_value=[]))
+        with mock.patch.dict(os.environ, env, clear=False), mock.patch.object(
+            events, "client_for", return_value=no_policies
+        ), self.assertLogs(USAGE_LOGGER_NAME, level="INFO") as logs:
             apps.get_app_config("astrodash").ready()
-        self.assertEqual(len(logs.records), 1)
-        self.assertIn("Usage recording is on", logs.output[0])
-        self.assertIn("network lookup files missing", logs.output[0])
-        self.assertTrue(logs.output[0].startswith("WARNING"))
+        lookup = [line for line in logs.output if "network lookup" in line]
+        self.assertEqual(len(lookup), 1)
+        self.assertIn("Usage recording is on", lookup[0])
+        self.assertIn("network lookup files missing", lookup[0])
+        self.assertTrue(lookup[0].startswith("WARNING"))

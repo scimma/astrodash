@@ -6,6 +6,7 @@ from django.conf import settings
 
 if TYPE_CHECKING:
     from astrodash.config.settings import Settings
+    from astrodash.core.usage.config import UsageConfig
 
 
 def _announce_usage_recording(app_settings: "Settings") -> None:
@@ -43,6 +44,35 @@ def _announce_usage_recording(app_settings: "Settings") -> None:
             )
             level = logging.WARNING
     logging.getLogger(USAGE_LOGGER_NAME).log(level, message)
+    if state.enabled:
+        _announce_usage_retention(state.config, app_settings.usage_retention_days)
+
+
+def _announce_usage_retention(config: "UsageConfig", retention_days: int) -> None:
+    """Log whether InfluxDB keeps events as long as the privacy notice says.
+
+    One read bounded by the usage timeouts; a failure of any kind is a
+    warning and never stops startup.
+
+    Args:
+        config: The usage writer configuration, when recording is on.
+        retention_days: The configured ``usage_retention_days``.
+    """
+    from astrodash.core.usage.config import USAGE_LOGGER_NAME
+    from astrodash.core.usage.events import client_for
+    from astrodash.core.usage.retention import check_retention
+
+    logger = logging.getLogger(USAGE_LOGGER_NAME)
+    try:
+        level, message = check_retention(
+            client_for(config, pause_seconds=0.0),
+            config.retention_policy,
+            retention_days,
+        )
+    except Exception as exc:  # startup must not fail over a metrics check
+        level = logging.WARNING
+        message = f"Usage retention could not be checked ({type(exc).__name__})"
+    logger.log(level, message)
 
 
 def _connect_usage_flush() -> None:

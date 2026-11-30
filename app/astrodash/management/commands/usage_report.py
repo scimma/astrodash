@@ -3,18 +3,23 @@
 Run where an InfluxDB credential that can read is configured, with the same
 ``ASTRODASH_USAGE_*`` variables the writer uses::
 
-    python manage.py usage_report --start 2026-01-01 --end 2027-01-01
+    python manage.py usage_report --start 2026-12-01 --end 2027-01-01
+
+Events are kept only ``ASTRODASH_USAGE_RETENTION_DAYS`` days (90 by default),
+so run it each month for the month just ended; a period that reaches back past
+retention is reported with a warning, from the events still kept.
 
 Each figure is printed beside the sentence of the funding-report paragraph it
 fills, followed by the network owners for the reader to judge which are
 research institutions, and the event count of each visitor ID.
 """
 
-from datetime import datetime, timezone
-from typing import Any
+from datetime import datetime, timedelta, timezone
+from typing import Any, Optional
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
+from astrodash.config.settings import get_settings
 from astrodash.core.usage.config import recording_state
 from astrodash.core.usage.events import client_for
 from astrodash.core.usage.report import Figures, compute_figures
@@ -46,6 +51,24 @@ def _date(text: str) -> datetime:
         return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=timezone.utc)
     except ValueError:
         raise CommandError(f"Not a date in YYYY-MM-DD form: {text!r}") from None
+
+
+def expired_before(
+    start: datetime, retention_days: int, now: Optional[datetime] = None
+) -> Optional[datetime]:
+    """Say where a period reaches back past retention.
+
+    Args:
+        start: The first moment of the requested period.
+        retention_days: How long InfluxDB keeps events.
+        now: The current time; the real time when omitted.
+
+    Returns:
+        The moment before which events have already been deleted, when the
+        period starts before it, else ``None``.
+    """
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=retention_days)
+    return cutoff if start < cutoff else None
 
 
 class Command(BaseCommand):
@@ -82,6 +105,14 @@ class Command(BaseCommand):
         if end <= start:
             raise CommandError("--end must be after --start")
         environment = options["environment"]
+        retention_days = get_settings().usage_retention_days
+        cutoff = expired_before(start, retention_days)
+        if cutoff is not None:
+            self.stderr.write(
+                f"Warning: events are kept {retention_days} days, so those before "
+                f"{cutoff:%Y-%m-%d %H:%M} UTC have been deleted. The figures "
+                "below cover only the rest of the period."
+            )
         try:
             rows = build_query_client().query_events(environment, start, end)
         except InfluxQueryError as exc:
@@ -100,7 +131,7 @@ class Command(BaseCommand):
             f"{end} (end date excluded)\n"
         )
         write(
-            f"In the reporting year AstroDash served {figures.classifications} "
+            f"In this period AstroDash served {figures.classifications} "
             f"classifications to an estimated {figures.researchers} distinct "
             f"researchers at [at least N institutions: judge from the list below] "
             f"in at least {figures.countries} countries."

@@ -19,7 +19,9 @@ the library default; nothing here disables it.
 """
 
 import logging
+import re
 import time
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -53,6 +55,47 @@ def _influxql_string(value: str) -> str:
 
 def _rfc3339(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _influxql_identifier(name: str) -> str:
+    """Quote a name as an InfluxQL identifier."""
+    return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+_DURATION_PART = re.compile(r"(\d+)(h|m|s)")
+_DURATION_SECONDS = {"h": 3600, "m": 60, "s": 1}
+
+
+def parse_duration_seconds(text: str) -> Optional[int]:
+    """Read an InfluxDB 1.x duration such as ``2160h0m0s`` as seconds.
+
+    Args:
+        text: The duration as ``SHOW RETENTION POLICIES`` prints it.
+
+    Returns:
+        The whole number of seconds, where 0 means kept forever, or ``None``
+        when the text is not in the hours, minutes and seconds form.
+    """
+    parts = _DURATION_PART.findall(text or "")
+    if not parts or "".join(n + u for n, u in parts) != text:
+        return None
+    return sum(int(number) * _DURATION_SECONDS[unit] for number, unit in parts)
+
+
+@dataclass(frozen=True)
+class RetentionPolicy:
+    """One retention policy on the database.
+
+    Attributes:
+        name: The policy's name.
+        seconds: How long it keeps data; 0 means forever, ``None`` that the
+            duration could not be read.
+        default: Whether writes without a policy go to it.
+    """
+
+    name: str
+    seconds: Optional[int]
+    default: bool
 
 
 class InfluxClient:
@@ -196,6 +239,27 @@ class InfluxClient:
             if len(page) < QUERY_PAGE_ROWS:
                 return rows
             offset += QUERY_PAGE_ROWS
+
+    def retention_policies(self) -> List[RetentionPolicy]:
+        """List the retention policies on the configured database.
+
+        Returns:
+            Every policy, with its duration and whether it is the default.
+
+        Raises:
+            InfluxQueryError: If the read fails.
+        """
+        rows = self._query(
+            f"SHOW RETENTION POLICIES ON {_influxql_identifier(self._database)}"
+        )
+        return [
+            RetentionPolicy(
+                name=str(row.get("name")),
+                seconds=parse_duration_seconds(str(row.get("duration") or "")),
+                default=bool(row.get("default")),
+            )
+            for row in rows
+        ]
 
     def _query(self, statement: str) -> List[Dict[str, Any]]:
         try:

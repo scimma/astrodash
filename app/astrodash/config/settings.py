@@ -264,6 +264,9 @@ class Settings(BaseSettings):
     # be configured together. Each write is bounded by the connect and read
     # limits and is never retried; a failed write skips writes for the pause
     # length. New visitor IDs are capped per worker process per hour.
+    # Retention days describes, and does not set, how long InfluxDB keeps
+    # events: the retention policy on the database deletes them. The privacy
+    # notice states this number, and startup warns when the policy differs.
     usage_influx_url: Optional[str] = None
     usage_influx_database: Optional[str] = None
     usage_influx_username: Optional[str] = None
@@ -276,6 +279,7 @@ class Settings(BaseSettings):
     usage_read_timeout: float = 3.0
     usage_pause_seconds: float = 60.0
     usage_visitor_id_cap_per_hour: int = 20
+    usage_retention_days: int = Field(90, ge=1)
     # DB-IP Lite country and ASN databases, which turn a consenting visitor's
     # address into a country and a network owner.
     usage_country_db_path: str = "/mnt/astrodash-data/geoip/dbip-country-lite.mmdb"
