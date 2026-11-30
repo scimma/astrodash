@@ -6,12 +6,24 @@ from django.test import Client, TestCase
 from django.urls import reverse
 
 from astrodash.core.usage import consent
+from astrodash.tests.usage_fixtures import recording_on
 
 BANNER = 'id="usage-consent-banner"'
 
 
+def pages():
+    return {
+        "index": reverse("astrodash:landing_page"),
+        "classify": reverse("astrodash:classify"),
+        "batch": reverse("astrodash:batch_process_ui"),
+        "twins": reverse("astrodash:spectral_twins"),
+        "login": reverse("login"),
+    }
+
+
 class BannerAndPrivacyTestCase(TestCase):
     def setUp(self):
+        self.enterContext(recording_on())
         session = self.client.session
         session["selected_model_type"] = "dash"
         session.save()
@@ -20,13 +32,7 @@ class BannerAndPrivacyTestCase(TestCase):
         self.addCleanup(limiter.stop)
 
     def pages(self):
-        return {
-            "index": reverse("astrodash:landing_page"),
-            "classify": reverse("astrodash:classify"),
-            "batch": reverse("astrodash:batch_process_ui"),
-            "twins": reverse("astrodash:spectral_twins"),
-            "login": reverse("login"),
-        }
+        return pages()
 
     def choose(self, action):
         self.client.post(reverse("astrodash:usage_consent"), {"action": action})
@@ -79,6 +85,18 @@ class BannerTests(BannerAndPrivacyTestCase):
                 self.assertIn(
                     f'href="{privacy}"', self.client.get(url).content.decode()
                 )
+
+
+class RecordingOffTests(TestCase):
+    """With recording off, as before the chart enables it, nothing is asked."""
+
+    def test_no_page_shows_the_banner_while_recording_is_off(self):
+        session = self.client.session
+        session["selected_model_type"] = "dash"
+        session.save()
+        for name, url in pages().items():
+            with self.subTest(page=name):
+                self.assertNotIn(BANNER, self.client.get(url).content.decode())
 
 
 class PrivacyPageTests(BannerAndPrivacyTestCase):

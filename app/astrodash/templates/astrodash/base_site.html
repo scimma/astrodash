@@ -157,7 +157,7 @@
       </div>
     </div>
   </nav>
-  {% block usage_consent_banner %}{% if usage_consent_state == "unanswered" %}{% include "astrodash/_consent_banner.html" %}{% endif %}{% endblock %}
+  {% block usage_consent_banner %}{% if usage_recording and usage_consent_state == "unanswered" %}{% include "astrodash/_consent_banner.html" %}{% endif %}{% endblock %}
 
   <div class="container bg-light">
     {% block body %}

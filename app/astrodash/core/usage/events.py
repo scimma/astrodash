@@ -100,6 +100,15 @@ def _recorder() -> Optional[_Recorder]:
     )
 
 
+def recording_enabled() -> bool:
+    """Say whether this process records usage events.
+
+    Returns:
+        True when the usage settings are complete and events are written.
+    """
+    return _recorder() is not None
+
+
 @functools.lru_cache(maxsize=1)
 def network_lookup() -> NetworkLookup:
     """Return the process-wide lookup over the DB-IP files on the data volume."""
