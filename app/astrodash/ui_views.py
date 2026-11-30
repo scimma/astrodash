@@ -9,6 +9,7 @@ from django.http import (
     JsonResponse,
 )
 from django.middleware.csrf import get_token
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
 from django.urls import reverse
@@ -33,6 +34,7 @@ from astrodash.infrastructure.ml.model_registry import (
     listed_definitions,
 )
 from astrodash.infrastructure.ml.leaderboard.page import build_leaderboard_context
+from astrodash.core.usage import consent as usage_consent_cookies
 from astrodash.core.usage import events as usage_events
 from astrodash.core.model_access import (
     EntryLinkRefused,
@@ -168,6 +170,29 @@ def team_members(request):
         request,
         "astrodash/team_members.html",
         {"affiliations": affiliations},
+    )
+
+
+def privacy(request: HttpRequest) -> HttpResponse:
+    """Render the privacy notice, with the control to change the choice.
+
+    Args:
+        request: The incoming request.
+
+    Returns:
+        The rendered notice. A visitor who accepted is shown their visitor ID,
+        which they quote when asking for their records to be erased.
+
+    Raises:
+        Http404: While usage recording is off, since there is then nothing
+            for the notice to describe.
+    """
+    if not usage_events.recording_enabled():
+        raise Http404("Not found")
+    return render(
+        request,
+        "astrodash/privacy.html",
+        {"usage_visitor_id": usage_consent_cookies.verified_visitor_id(request)},
     )
 
 
@@ -309,6 +334,49 @@ def twins_selection(request: HttpRequest) -> HttpResponse:
         return HttpResponse(status=400)
     usage_events.record_twins_selection(request, dataset, name)
     return HttpResponse(status=204)
+
+
+@require_POST
+def usage_consent(request: HttpRequest) -> HttpResponse:
+    """Record a visitor's choice about being identified in usage events.
+
+    The banner and the privacy page post here. A plain form post is
+    redirected back to the page it came from; a post made by page script gets
+    a 204 so the page, which may hold a classification result that exists
+    only in that response, stays as it is.
+
+    Args:
+        request: A POST carrying ``action`` (accept, decline or withdraw) and
+            an optional ``next`` path on this site.
+
+    Returns:
+        A redirect or a 204 carrying the consent cookies, 400 for an unknown
+        action, or 429 to page script when an accept could not issue a
+        visitor ID because the hourly cap is reached.
+    """
+    action = request.POST.get("action", "")
+    if action not in usage_consent_cookies.ACTIONS:
+        return HttpResponse(status=400)
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        response = HttpResponse(status=204)
+    else:
+        target = request.POST.get("next", "")
+        if not (
+            target.startswith("/")
+            and url_has_allowed_host_and_scheme(
+                target,
+                allowed_hosts={request.get_host()},
+                require_https=request.is_secure(),
+            )
+        ):
+            target = reverse("astrodash:landing_page")
+        response = HttpResponseRedirect(target)
+    if not usage_consent_cookies.apply_choice(request, action, response):
+        if response.status_code == 204:
+            # The choice was not recorded, so the banner script must keep the
+            # banner up rather than remove it.
+            return HttpResponse(status=429)
+    return response
 
 
 @xframe_options_sameorigin

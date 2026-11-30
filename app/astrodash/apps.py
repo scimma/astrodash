@@ -13,7 +13,9 @@ def _announce_usage_recording(app_settings: "Settings") -> None:
 
     A partial configuration is a warning naming the variables to fix; an
     entirely unset configuration, as in local development and CI, is
-    informational. Neither line carries a configured value.
+    informational. When recording is on, the line also says whether the
+    network lookup files are present, and warns when they are not. No line
+    carries a configured value.
 
     Args:
         app_settings: The loaded ``astrodash.config.settings.Settings``.
@@ -24,9 +26,23 @@ def _announce_usage_recording(app_settings: "Settings") -> None:
         recording_state,
     )
 
+    from astrodash.infrastructure.usage.network_lookup import lookup_files_present
+
     state = recording_state(app_settings)
     level = logging.WARNING if state.misconfigured else logging.INFO
-    logging.getLogger(USAGE_LOGGER_NAME).log(level, describe(state))
+    message = describe(state)
+    if state.enabled:
+        if lookup_files_present(
+            app_settings.usage_country_db_path, app_settings.usage_asn_db_path
+        ):
+            message += "; network lookup files present"
+        else:
+            message += (
+                "; network lookup files missing (ASTRODASH_USAGE_COUNTRY_DB_PATH, "
+                "ASTRODASH_USAGE_ASN_DB_PATH)"
+            )
+            level = logging.WARNING
+    logging.getLogger(USAGE_LOGGER_NAME).log(level, message)
 
 
 def _connect_usage_flush() -> None:

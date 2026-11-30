@@ -276,6 +276,10 @@ class Settings(BaseSettings):
     usage_read_timeout: float = 3.0
     usage_pause_seconds: float = 60.0
     usage_visitor_id_cap_per_hour: int = 20
+    # DB-IP Lite country and ASN databases, which turn a consenting visitor's
+    # address into a country and a network owner.
+    usage_country_db_path: str = "/mnt/astrodash-data/geoip/dbip-country-lite.mmdb"
+    usage_asn_db_path: str = "/mnt/astrodash-data/geoip/dbip-asn-lite.mmdb"
 
     # Logging
     log_dir: str = Field("logs")

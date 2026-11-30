@@ -127,6 +127,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "users.context_processors.user_profile",
+                "astrodash.core.usage.context_processors.usage_consent",
             ]
         },
     }

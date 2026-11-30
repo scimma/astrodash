@@ -1,0 +1,103 @@
+{% extends "astrodash/base.html" %}
+{% load astrodash_tags %}
+
+{% block title %}Privacy — Astrodash{% endblock %}
+
+{% block content %}
+<div class="py-4" style="max-width: 860px; margin: 0 auto;">
+  <h1 class="h3">Privacy notice</h1>
+
+  <p>
+    AstroDash is run by SCiMMA. SCiMMA reports to the agencies that fund it on
+    how researchers use AstroDash, so AstroDash records each classification
+    and each use of the Spectral Twins explorer. This page says what is
+    recorded, who can read it, how long it is kept, and how to change your
+    choice.
+  </p>
+
+  <h2 class="h5 mt-4">What is recorded for everyone</h2>
+  <p>
+    For every successful classification, AstroDash records the time, which
+    page or API route you used, the model that produced the result, whether
+    the spectrum came by name or by upload, and everything you entered: the
+    object name, the uploaded file's name and the settings you chose. The
+    contents of an uploaded file are never recorded. For the Spectral Twins
+    explorer it records each object you select and each FIND TWINS search.
+  </p>
+  <p>
+    If you have not accepted, or you use the API from a script, nothing in
+    these records identifies you or your browser.
+  </p>
+
+  <h2 class="h5 mt-4">What is added if you accept</h2>
+  <p>
+    If you accept, AstroDash gives your browser a random visitor ID in a
+    cookie, so that later visits from the same browser can be counted as one
+    researcher. Each record then also carries that visitor ID, the country
+    your network address is in, and the name of the organization that runs
+    your network, such as a university or an internet provider. These are
+    worked out on SCiMMA's own servers. Your network address itself is never
+    stored, logged or sent anywhere else.
+  </p>
+
+  <h2 class="h5 mt-4">Who can read it and how long it is kept</h2>
+  <p>
+    The records are held in SCiMMA's metrics database, which only SCiMMA's
+    administrators and operators can read. They are deleted 25 months after
+    they are recorded. Backup copies of the database are kept for up to a year
+    longer.
+  </p>
+
+  <h2 class="h5 mt-4">Cookies</h2>
+  <table class="table table-sm">
+    <thead><tr><th>Cookie</th><th>What it is for</th><th>How long</th></tr></thead>
+    <tbody>
+      <tr><td><code>sessionid</code></td><td>Keeps your classification results and settings between pages.</td><td>Two weeks</td></tr>
+      <tr><td><code>csrftoken</code></td><td>Protects the site's forms against forged submissions.</td><td>One year</td></tr>
+      <tr><td><code>astrodash_usage_consent</code></td><td>Remembers whether you accepted or declined. It holds no identifier.</td><td>395 days</td></tr>
+      <tr><td><code>astrodash_visitor</code></td><td>Your random visitor ID. Set only if you accept.</td><td>395 days</td></tr>
+    </tbody>
+  </table>
+
+  <h2 class="h5 mt-4" id="your-choice">Your choice</h2>
+  {% if usage_consent_state == "accepted" %}
+    <p>
+      You have accepted. Your visitor ID is <code>{{ usage_visitor_id }}</code>.
+      Withdrawing removes it from this browser, and later records will not
+      identify you. Records made before you withdraw are kept unless you ask
+      us to erase them.
+    </p>
+  {% elif usage_consent_state == "declined" %}
+    <p>You have declined. Your records do not identify you.</p>
+  {% else %}
+    <p>You have not chosen yet. Until you accept, your records do not identify you.</p>
+  {% endif %}
+  <form method="post" action="{% url 'astrodash:usage_consent' %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{% url 'astrodash:privacy' %}">
+    {% if usage_consent_state == "accepted" %}
+      <button type="submit" name="action" value="withdraw" class="btn btn-outline-dark">Withdraw</button>
+    {% else %}
+      <button type="submit" name="action" value="accept" class="btn btn-outline-dark mr-2">Accept</button>
+      {% if usage_consent_state == "unanswered" %}
+        <button type="submit" name="action" value="decline" class="btn btn-outline-dark">Decline</button>
+      {% endif %}
+    {% endif %}
+  </form>
+
+  <h2 class="h5 mt-4">Erasing your records</h2>
+  <p>
+    To have the records made under your visitor ID erased, write to
+    <a href="mailto:{% support_email %}">{% support_email %}</a> and quote the
+    visitor ID shown above. Please do this before you withdraw, since
+    withdrawing removes the ID from your browser. A SCiMMA operator deletes
+    the records by hand.
+  </p>
+
+  <h2 class="h5 mt-4">Credits</h2>
+  <p>
+    <a href="https://db-ip.com">IP Geolocation by DB-IP</a>, used under the
+    <a href="https://creativecommons.org/licenses/by/4.0/">Creative Commons Attribution 4.0</a> licence.
+  </p>
+</div>
+{% endblock %}
