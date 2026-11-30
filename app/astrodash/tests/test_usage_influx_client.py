@@ -247,3 +247,69 @@ class QueryTests(SimpleTestCase):
                         "prod", self.START, self.END
                     )
                 self.assertNotIn(PASSWORD, str(raised.exception))
+
+
+def policies(*rows):
+    return {
+        "results": [
+            {
+                "statement_id": 0,
+                "series": [
+                    {
+                        "columns": [
+                            "name",
+                            "duration",
+                            "shardGroupDuration",
+                            "replicaN",
+                            "default",
+                        ],
+                        "values": [list(row) for row in rows],
+                    }
+                ],
+            }
+        ]
+    }
+
+
+class RetentionPolicyTests(SimpleTestCase):
+    def test_durations_are_read_as_seconds(self):
+        from astrodash.infrastructure.usage.influx_client import (
+            parse_duration_seconds,
+        )
+
+        for text, seconds in (
+            ("2160h0m0s", 90 * 86400),
+            ("18264h0m0s", 761 * 86400),
+            ("0s", 0),
+            ("1h30m15s", 5415),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(parse_duration_seconds(text), seconds)
+        for text in ("", "90d", "2160h0m0s junk", "1.5h"):
+            with self.subTest(text=text):
+                self.assertIsNone(parse_duration_seconds(text))
+
+    def test_policies_are_listed_for_the_quoted_database(self):
+        from astrodash.infrastructure.usage.influx_client import RetentionPolicy
+
+        session = FakeQuerySession(
+            FakeQueryResponse(
+                200,
+                policies(
+                    ("autogen", "2160h0m0s", "168h0m0s", 1, False),
+                    ("ninety_days", "2160h0m0s", "24h0m0s", 1, True),
+                ),
+            )
+        )
+        found = make_client(session, database='astro"dash').retention_policies()
+        self.assertEqual(
+            found,
+            [
+                RetentionPolicy("autogen", 90 * 86400, False),
+                RetentionPolicy("ninety_days", 90 * 86400, True),
+            ],
+        )
+        self.assertEqual(
+            session.calls[0][1]["params"]["q"],
+            'SHOW RETENTION POLICIES ON "astro\\"dash"',
+        )

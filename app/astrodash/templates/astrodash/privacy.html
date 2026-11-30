@@ -43,8 +43,10 @@
   <h2 class="h5 mt-4">Who can read it and how long it is kept</h2>
   <p>
     The records are held in SCiMMA's metrics database, which only SCiMMA's
-    administrators and operators can read. They are deleted 25 months after
-    they are recorded. Backup copies of the database are kept for up to a year
+    administrators and operators can read. They are deleted
+    about {{ usage_retention_days }} days after they are recorded. Backup copies of
+    the database are kept for up to a year longer. SCiMMA may keep figures
+    compiled from the records for its reports, such as yearly counts, for
     longer.
   </p>
 

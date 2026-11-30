@@ -112,7 +112,8 @@ class PrivacyPageTests(BannerAndPrivacyTestCase):
         self.assertEqual(response.status_code, 200)
         body = " ".join(response.content.decode().split())
         for text in (
-            "25 months",
+            "deleted about 90 days after they are recorded",
+            "figures compiled from the records",
             "administrators and operators",
             "support@scimma.org",
             consent.CONSENT_COOKIE,
@@ -122,6 +123,14 @@ class PrivacyPageTests(BannerAndPrivacyTestCase):
         ):
             with self.subTest(text=text):
                 self.assertIn(text, body)
+
+    def test_notice_states_the_configured_retention(self):
+        with mock.patch.dict(
+            "os.environ", {"ASTRODASH_USAGE_RETENTION_DAYS": "45"}, clear=False
+        ):
+            response = self.client.get(reverse("astrodash:privacy"))
+        body = " ".join(response.content.decode().split())
+        self.assertIn("deleted about 45 days after they are recorded", body)
 
     def test_unanswered_visitor_is_offered_accept_and_decline(self):
         body = self.client.get(reverse("astrodash:privacy")).content.decode()

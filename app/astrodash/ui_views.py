@@ -192,7 +192,10 @@ def privacy(request: HttpRequest) -> HttpResponse:
     return render(
         request,
         "astrodash/privacy.html",
-        {"usage_visitor_id": usage_consent_cookies.verified_visitor_id(request)},
+        {
+            "usage_visitor_id": usage_consent_cookies.verified_visitor_id(request),
+            "usage_retention_days": get_settings().usage_retention_days,
+        },
     )
 
 
