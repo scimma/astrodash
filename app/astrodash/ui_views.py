@@ -182,7 +182,13 @@ def privacy(request: HttpRequest) -> HttpResponse:
     Returns:
         The rendered notice. A visitor who accepted is shown their visitor ID,
         which they quote when asking for their records to be erased.
+
+    Raises:
+        Http404: While usage recording is off, since there is then nothing
+            for the notice to describe.
     """
+    if not usage_events.recording_enabled():
+        raise Http404("Not found")
     return render(
         request,
         "astrodash/privacy.html",

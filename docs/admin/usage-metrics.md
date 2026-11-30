@@ -94,9 +94,10 @@ kubectl -n astrodash logs deploy/astrodash-web -c web | grep "Usage recording"
 - `network lookup files missing` means events are recorded but identified events
   carry no country or network owner until the lookup files are installed.
 
-The consent banner appears only while recording is on, so a visitor who has not
-yet chosen sees it once the environment is enabled and never before. The privacy
-notice and its footer link are always present.
+The consent banner, the footer's Privacy link and the privacy notice at
+`/astrodash/privacy/` appear only while recording is on, so an image with them
+can be deployed before the environment is enabled and visitors see none of it
+until then. Approve the notice's text before enabling PROD.
 
 Each dropped write logs a warning such as `Dropped 3 usage events: InfluxDB
 unreachable (ConnectTimeout)`. A steady stream of these, or `HTTP 401` or `HTTP

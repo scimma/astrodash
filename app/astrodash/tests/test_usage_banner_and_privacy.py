@@ -1,5 +1,6 @@
 """Every page offers the usage choice until it is made, and links the notice."""
 
+from typing import Dict
 from unittest import mock
 
 from django.test import Client, TestCase
@@ -11,7 +12,7 @@ from astrodash.tests.usage_fixtures import recording_on
 BANNER = 'id="usage-consent-banner"'
 
 
-def pages():
+def pages() -> Dict[str, str]:
     return {
         "index": reverse("astrodash:landing_page"),
         "classify": reverse("astrodash:classify"),
@@ -88,7 +89,7 @@ class BannerTests(BannerAndPrivacyTestCase):
 
 
 class RecordingOffTests(TestCase):
-    """With recording off, as before the chart enables it, nothing is asked."""
+    """With recording off, as before the chart enables it, nothing is shown."""
 
     def test_no_page_shows_the_banner_while_recording_is_off(self):
         session = self.client.session
@@ -96,7 +97,13 @@ class RecordingOffTests(TestCase):
         session.save()
         for name, url in pages().items():
             with self.subTest(page=name):
-                self.assertNotIn(BANNER, self.client.get(url).content.decode())
+                body = self.client.get(url).content.decode()
+                self.assertNotIn(BANNER, body)
+                self.assertNotIn(f'href="{reverse("astrodash:privacy")}"', body)
+
+    def test_the_privacy_notice_is_not_served_while_recording_is_off(self):
+        response = self.client.get(reverse("astrodash:privacy"))
+        self.assertEqual(response.status_code, 404)
 
 
 class PrivacyPageTests(BannerAndPrivacyTestCase):
