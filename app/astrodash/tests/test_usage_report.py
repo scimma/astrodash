@@ -214,8 +214,8 @@ class CommandTests(SimpleTestCase):
             "2000-02-01",
             stderr=err,
         )
-        self.assertIn("events are kept 90 days", err.getvalue())
-        self.assertIn("have been deleted", err.getvalue())
+        self.assertIn("events are kept about 90 days", err.getvalue())
+        self.assertIn("may have been deleted", err.getvalue())
         self.assertIn("served 1 classifications", out)
 
     def test_a_recent_period_has_no_warning(self):

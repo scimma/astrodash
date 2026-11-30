@@ -104,7 +104,9 @@ When recording is on, a second line reports the retention check:
   the privacy notice states the wrong period. Change the setting to match the
   policy, or ask SCiMMA's operators to change the policy.
 - `Usage retention could not be checked: ...` means the policy could not be
-  read. Recording continues; the reason names the kind of failure.
+  read. Recording continues; the reason names the kind of failure. An HTTP 401
+  or 403, or a rejected query, usually means the credential can write but not
+  read; the report command needs read access too.
 
 The consent banner, the footer's Privacy link and the privacy notice at
 `/astrodash/privacy/` appear only while recording is on, so an image with them
@@ -217,6 +219,11 @@ Then set `ASTRODASH_USAGE_INFLUX_RETENTION_POLICY` to its name (unless it is
 the default) and `ASTRODASH_USAGE_RETENTION_DAYS` to its length in days, so the
 privacy notice states it. Startup warns if the two disagree. Events already
 written stay under the policy they were written under.
+
+InfluxDB deletes a whole shard group at once, after the group's last moment
+passes the policy's duration, so an event can outlive the policy by up to one
+shard-group length (a day for `ninety_days`). The notice therefore says
+"about".
 
 ## Upkeep
 

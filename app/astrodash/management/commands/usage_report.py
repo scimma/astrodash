@@ -109,9 +109,9 @@ class Command(BaseCommand):
         cutoff = expired_before(start, retention_days)
         if cutoff is not None:
             self.stderr.write(
-                f"Warning: events are kept {retention_days} days, so those before "
-                f"{cutoff:%Y-%m-%d %H:%M} UTC have been deleted. The figures "
-                "below cover only the rest of the period."
+                f"Warning: events are kept about {retention_days} days, so those "
+                f"before {cutoff:%Y-%m-%d %H:%M} UTC may have been deleted. The "
+                "figures below may cover only the rest of the period."
             )
         try:
             rows = build_query_client().query_events(environment, start, end)

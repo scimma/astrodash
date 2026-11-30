@@ -112,7 +112,7 @@ class PrivacyPageTests(BannerAndPrivacyTestCase):
         self.assertEqual(response.status_code, 200)
         body = " ".join(response.content.decode().split())
         for text in (
-            "deleted 90 days after they are recorded",
+            "deleted about 90 days after they are recorded",
             "figures compiled from the records",
             "administrators and operators",
             "support@scimma.org",
@@ -130,7 +130,7 @@ class PrivacyPageTests(BannerAndPrivacyTestCase):
         ):
             response = self.client.get(reverse("astrodash:privacy"))
         body = " ".join(response.content.decode().split())
-        self.assertIn("deleted 45 days after they are recorded", body)
+        self.assertIn("deleted about 45 days after they are recorded", body)
 
     def test_unanswered_visitor_is_offered_accept_and_decline(self):
         body = self.client.get(reverse("astrodash:privacy")).content.decode()
