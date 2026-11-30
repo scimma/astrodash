@@ -4,7 +4,7 @@ AstroDash records how it is used so that SCiMMA can report usage figures to
 its funding agencies. Each successful classification and each use of the
 Spectral Twins explorer becomes one event in SCiMMA's InfluxDB. A
 `usage_report` management command turns a period's events into the figures
-of the annual report.
+for SCiMMA's reports.
 
 This page covers turning recording on, checking it, producing the report,
 handling an erasure request, and the upkeep recording needs.
@@ -43,6 +43,7 @@ the first five are all set; otherwise it is off and the app behaves as before.
 | `ASTRODASH_USAGE_INFLUX_PASSWORD` | yes | Basic-auth password. Sealed secret. |
 | `ASTRODASH_USAGE_ENVIRONMENT` | yes | `dev` or `prod`; the chart sets it from `.Values.environment`. |
 | `ASTRODASH_USAGE_INFLUX_RETENTION_POLICY` | no | Retention policy to write under; the database default when unset. |
+| `ASTRODASH_USAGE_RETENTION_DAYS` | no | How many days that policy keeps events; default 90. It describes the policy and does not set it. The privacy notice states it, and startup warns when the policy differs. |
 | `ASTRODASH_USAGE_INFLUX_CERT_PATH` / `ASTRODASH_USAGE_INFLUX_KEY_PATH` | together | Client certificate and key, as mounted files, for SCiMMA's proxy. Setting one without the other, or naming a file that is absent, turns recording off. |
 | `ASTRODASH_USAGE_COUNTRY_DB_PATH` / `ASTRODASH_USAGE_ASN_DB_PATH` | no | The DB-IP Lite files; default under `/mnt/astrodash-data/geoip/`. |
 | `ASTRODASH_USAGE_VISITOR_ID_CAP_PER_HOUR` | no | New visitor IDs each worker may issue per hour; default 20. |
@@ -94,6 +95,17 @@ kubectl -n astrodash logs deploy/astrodash-web -c web | grep "Usage recording"
 - `network lookup files missing` means events are recorded but identified events
   carry no country or network owner until the lookup files are installed.
 
+When recording is on, a second line reports the retention check:
+
+- `Usage retention: policy ninety_days keeps events 90 days, matching
+  ASTRODASH_USAGE_RETENTION_DAYS` is the healthy state.
+- `Usage retention mismatch: ...` means the policy events are written under
+  keeps them for a different time than `ASTRODASH_USAGE_RETENTION_DAYS` says, so
+  the privacy notice states the wrong period. Change the setting to match the
+  policy, or ask SCiMMA's operators to change the policy.
+- `Usage retention could not be checked: ...` means the policy could not be
+  read. Recording continues; the reason names the kind of failure.
+
 The consent banner, the footer's Privacy link and the privacy notice at
 `/astrodash/privacy/` appear only while recording is on, so an image with them
 can be deployed before the environment is enabled and visitors see none of it
@@ -110,10 +122,13 @@ Run the command in a pod where a credential that can read is configured:
 
 ```bash
 kubectl -n astrodash exec deploy/astrodash-web -c web -- \
-  python manage.py usage_report --start 2026-01-01 --end 2027-01-01
+  python manage.py usage_report --start 2026-12-01 --end 2027-01-01
 ```
 
 `--end` is the day after the last day. `--environment` defaults to `prod`.
+Events are kept only `ASTRODASH_USAGE_RETENTION_DAYS` days, so a period that
+reaches back further is reported from the events still kept, with a warning
+naming the date before which they have been deleted.
 The command prints each figure beside the sentence it fills. Then it lists the
 network owners of classifying visitors and of Spectral Twins users, each with
 its count of distinct visitors. From those lists, judge which owners are
@@ -134,8 +149,38 @@ Read the figures with these limits in mind:
 - The explorer's selection reports are not rate limited, so a script can
   inflate the unique-supernovae figure. Junk names in the output are the sign.
 
-Run the report once a quarter. A recording gap or a falling identity share is
-then found while it is at most a quarter old.
+### Monthly runs and yearly figures
+
+Events are deleted after `ASTRODASH_USAGE_RETENTION_DAYS` days, 90 by default,
+so the annual report cannot be produced from InfluxDB at the end of the year.
+Run the report each month, soon after the month ends, and keep its output. A
+recording gap or a falling identity share is then also found while it is at
+most a month old.
+
+Monthly counts of classifications, uploads and model shares add up to yearly
+ones. Distinct counts do not: a researcher, supernova, country or network seen
+in two months appears in both months' figures. A yearly distinct count needs
+the underlying values from each month, read straight from InfluxDB while they
+are still kept. This saves one month's events as CSV:
+
+```bash
+curl -sS -G $CERT -u "$USER" "$URL/query" -H "Accept: application/csv" \
+  --data-urlencode "db=$DB" \
+  --data-urlencode "chunked=true" \
+  --data-urlencode "q=SELECT * FROM \"astrodash_usage\" WHERE \"environment\" = 'prod' AND time >= '2026-12-01T00:00:00Z' AND time < '2027-01-01T00:00:00Z'" \
+  > astrodash-usage-prod-2026-12.csv
+```
+
+The `visitor` column is the visitor ID, `country` and `network_owner` its
+network, and `designation` the supernova a by-name classification resolved.
+SCiMMA's reporting staff compile the yearly figures from these monthly files.
+
+Such a file holds visitor IDs, countries and network owners, which the privacy
+notice says are deleted after the retention period; it promises only that
+"figures compiled from the records" may be kept longer. So keep the extracts
+no longer than the retention period, keeping only the figures compiled from
+them, or have the notice changed first. An erasure request also covers any
+extract still held.
 
 ## Erasing a visitor's events
 
@@ -156,15 +201,22 @@ after up to a year.
 
 ## Retention
 
-Events must be deleted 25 months after they are recorded. This is a retention
-policy on the database, which SCiMMA's operators control, for example:
+InfluxDB deletes events when the retention policy they were written under
+expires them; AstroDash deletes nothing. SCiMMA's operators control the
+policies. On the `astrodash` database the default policy, `ninety_days`, keeps
+events 90 days, which is `ASTRODASH_USAGE_RETENTION_DAYS`'s default.
+
+To keep events for a different period, the operators create a policy, for
+example:
 
 ```sql
-CREATE RETENTION POLICY "twenty_five_months" ON "astrodash_usage" DURATION 761d REPLICATION 1 DEFAULT
+CREATE RETENTION POLICY "one_year" ON "astrodash" DURATION 365d REPLICATION 1
 ```
 
-Set `ASTRODASH_USAGE_INFLUX_RETENTION_POLICY` to its name if it is not the
-default policy.
+Then set `ASTRODASH_USAGE_INFLUX_RETENTION_POLICY` to its name (unless it is
+the default) and `ASTRODASH_USAGE_RETENTION_DAYS` to its length in days, so the
+privacy notice states it. Startup warns if the two disagree. Events already
+written stay under the policy they were written under.
 
 ## Upkeep
 
