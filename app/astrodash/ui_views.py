@@ -1,3 +1,4 @@
+from django.conf import settings as django_settings
 from django.shortcuts import render
 from django.contrib import messages
 from django.http import (
@@ -57,6 +58,7 @@ from astrodash.middleware import TWINS_BUNDLE_URL_PREFIX
 from astrodash.twins_upload_limits import (
     REFUSAL_ATTRIBUTE,
     CappedMemoryUploadHandler,
+    UploadGate,
     UploadLimits,
     UploadRefused,
     declared_length_refusal,
@@ -2213,7 +2215,22 @@ def _bounded_upload(inner):
         if refusal:
             return _upload_too_large(refusal)
         request.upload_handlers = [CappedMemoryUploadHandler(request, limits)]
-        return protected(request, limits)
+        gate = UploadGate(request.COOKIES.get(django_settings.CSRF_COOKIE_NAME))
+        held = gate.enter()
+        if held == "browser":
+            return JsonResponse(
+                {"error": "Your previous upload is still running; wait for it to finish"},
+                status=409,
+            )
+        if held == "busy":
+            return JsonResponse(
+                {"error": "The service is busy with other uploads; retry shortly"},
+                status=503,
+            )
+        try:
+            return protected(request, limits)
+        finally:
+            gate.exit()
 
     outer.__name__ = inner.__name__
     outer.__doc__ = inner.__doc__

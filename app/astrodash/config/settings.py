@@ -165,6 +165,11 @@ class Settings(BaseSettings):
     twins_upload_max_file_bytes: int = Field(40 * 1024 * 1024)
     twins_upload_max_zip_members: int = Field(250)
     twins_upload_max_decompressed_bytes: int = Field(128 * 1024 * 1024)
+    # At most this many uploads run at once across the site; the chart sets it
+    # to one fewer than the gunicorn worker count, so a worker stays free for
+    # pages. Lock entries expire a little after the worker request timeout.
+    twins_upload_max_concurrent: int = Field(1)
+    twins_upload_lock_seconds: int = Field(330)
 
     # Template and Line List Paths (External data directory)
     # Resolved in model_validator when default path is missing (e.g. dev without /mnt/astrodash-data)

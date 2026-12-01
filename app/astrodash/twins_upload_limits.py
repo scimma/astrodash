@@ -14,16 +14,21 @@ The limits come from settings so they can be sized for the deployment.
 
 from __future__ import annotations
 
+import hashlib
 import io
+import logging
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Iterator
 
+from django.core.cache import cache
 from django.core.files.uploadedfile import InMemoryUploadedFile
 from django.core.files.uploadhandler import FileUploadHandler, StopUpload
 
 from astrodash.config.settings import get_settings
+
+logger = logging.getLogger(__name__)
 
 READ_CHUNK_BYTES = 64 * 1024
 SPECTRUM_SUFFIXES = {".txt", ".dat", ".flm", ".csv", ".fits", ".fit", ".fts"}
@@ -237,3 +242,68 @@ def read_uploads(
                     yield info.filename, _read_member(
                         archive, info, budget, limits.max_file_bytes
                     )
+
+
+BROWSER_KEY_PREFIX = "twins-upload:browser:"
+SLOT_KEY_PREFIX = "twins-upload:slot:"
+
+
+def browser_lock_key(csrf_cookie: str) -> str:
+    """Return the cache key that holds one browser's upload lock.
+
+    The CSRF cookie identifies the browser: the explorer sets it, every
+    accepted upload carries it, and all of a browser's tabs share it. Only a
+    hash of it is used, never the value.
+    """
+    return BROWSER_KEY_PREFIX + hashlib.sha256(csrf_cookie.encode()).hexdigest()
+
+
+class UploadGate:
+    """One upload at a time per browser, and at most a set number site-wide.
+
+    Both are atomic ``cache.add`` entries with a timeout a little longer than
+    a web worker's request timeout, so an entry left by a killed worker
+    expires on its own. When the cache is unreachable the gate lets uploads
+    through and logs a warning, as the rest of the app does without Redis.
+    """
+
+    def __init__(self, csrf_cookie: str | None):
+        settings = get_settings()
+        self.timeout = settings.twins_upload_lock_seconds
+        self.slots = max(1, settings.twins_upload_max_concurrent)
+        self.browser_key = browser_lock_key(csrf_cookie) if csrf_cookie else None
+        self.held: list[str] = []
+
+    def enter(self) -> str | None:
+        """Take this browser's lock and a site-wide slot.
+
+        Returns:
+            None when the upload may run, ``"browser"`` when this browser
+            already has an upload running, or ``"busy"`` when every slot is
+            taken.
+        """
+        try:
+            if self.browser_key:
+                if not cache.add(self.browser_key, 1, self.timeout):
+                    return "browser"
+                self.held.append(self.browser_key)
+            for i in range(self.slots):
+                key = f"{SLOT_KEY_PREFIX}{i}"
+                if cache.add(key, 1, self.timeout):
+                    self.held.append(key)
+                    return None
+            self.exit()
+            return "busy"
+        except Exception as exc:  # noqa: BLE001 - the gate is best-effort
+            logger.warning("Upload concurrency unenforced; cache unavailable: %s", exc)
+            self.held = []
+            return None
+
+    def exit(self) -> None:
+        """Release whatever :meth:`enter` took."""
+        held, self.held = self.held, []
+        try:
+            for key in held:
+                cache.delete(key)
+        except Exception as exc:  # noqa: BLE001 - entries expire on their own
+            logger.warning("Upload lock not released; cache unavailable: %s", exc)

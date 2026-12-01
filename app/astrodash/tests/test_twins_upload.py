@@ -18,10 +18,11 @@ from unittest import mock
 
 import numpy as np
 import torch
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.files.uploadhandler import TemporaryFileUploadHandler
 from django.middleware.csrf import _get_new_csrf_string
-from django.test import Client, SimpleTestCase
+from django.test import Client, SimpleTestCase, override_settings
 from django.urls import reverse
 
 from astrodash.daep_inference import (
@@ -32,9 +33,11 @@ from astrodash.daep_inference import (
 from astrodash.infrastructure.explorer import daep_bundle
 from astrodash.infrastructure.ml.classifiers.daep.build import build_daep
 from astrodash.twins_upload_limits import (
+    SLOT_KEY_PREFIX,
     CappedMemoryUploadHandler,
     UploadLimits,
     UploadRefused,
+    browser_lock_key,
     read_uploads,
 )
 
@@ -206,6 +209,14 @@ class MatcherTests(SimpleTestCase):
             matcher_for("no_such_dataset")
 
 
+LOCMEM_CACHE = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "twins-upload-tests",
+    }
+}
+
+
 def spectrum_text(rows: int = 40, pad: int = 0) -> bytes:
     """A small two-column ASCII spectrum, optionally padded with comment lines."""
     lines = [f"{4000 + 10 * i} {1.0 + 0.01 * i}" for i in range(rows)]
@@ -235,11 +246,13 @@ def mark_encrypted(data: bytes, name: bytes) -> bytes:
     return bytes(out)
 
 
+@override_settings(CACHES=LOCMEM_CACHE)
 class UploadLimitViewTests(SimpleTestCase):
     match_url = reverse("astrodash:twins_upload_match")
     preview_url = reverse("astrodash:twins_upload_preflight")
 
     def setUp(self):
+        cache.clear()
         self.client = Client(enforce_csrf_checks=True)
         self.token = _get_new_csrf_string()
         self.client.cookies["csrftoken"] = self.token
@@ -308,7 +321,11 @@ class UploadLimitViewTests(SimpleTestCase):
         self.assertEqual(response.status_code, 413)
 
 
+@override_settings(CACHES=LOCMEM_CACHE)
 class DecompressedBudgetTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+
     def test_compressible_zips_over_the_budget_are_refused_before_inference(self):
         zips = [
             SimpleUploadedFile(
@@ -356,3 +373,96 @@ class DecompressedBudgetTests(SimpleTestCase):
         data = zip_of({f"s{i}.txt": spectrum_text() for i in range(3)})
         with self.assertRaises(UploadRefused):
             list(read_uploads([("many.zip", data)], limits))
+
+
+@override_settings(CACHES=LOCMEM_CACHE)
+class UploadGateTests(SimpleTestCase):
+    match_url = reverse("astrodash:twins_upload_match")
+
+    def setUp(self):
+        cache.clear()
+        run = mock.patch(
+            "astrodash.daep_upload_runtime.run_uploads",
+            return_value=[{"status": "matched"}],
+        )
+        self.run_uploads = run.start()
+        self.addCleanup(run.stop)
+
+    def browser(self):
+        """A client with its own CSRF cookie and no session cookie."""
+        client = Client(enforce_csrf_checks=True)
+        token = _get_new_csrf_string()
+        client.cookies["csrftoken"] = token
+        return client, token
+
+    def post(self, client, token, url=None, env=None):
+        data = {"spectra": [SimpleUploadedFile("s.txt", spectrum_text())]}
+        with mock.patch.dict(os.environ, env or {}):
+            return client.post(url or self.match_url, data, HTTP_X_CSRFTOKEN=token)
+
+    def test_a_second_upload_from_the_same_browser_waits(self):
+        client, token = self.browser()
+        cache.add(browser_lock_key(token), 1, 60)
+        response = self.post(client, token)
+        self.assertEqual(response.status_code, 409)
+        self.run_uploads.assert_not_called()
+        self.assertIsNotNone(cache.get(browser_lock_key(token)))
+
+    def test_a_preview_from_the_same_browser_also_waits(self):
+        client, token = self.browser()
+        cache.add(browser_lock_key(token), 1, 60)
+        response = self.post(
+            client, token, url=reverse("astrodash:twins_upload_preflight")
+        )
+        self.assertEqual(response.status_code, 409)
+
+    def test_another_browser_uploads_while_one_is_running(self):
+        _, first = self.browser()
+        cache.add(browser_lock_key(first), 1, 60)
+        client, token = self.browser()
+        response = self.post(
+            client, token, env={"ASTRODASH_TWINS_UPLOAD_MAX_CONCURRENT": "2"}
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def test_a_failed_upload_releases_its_lock_and_slot(self):
+        client, token = self.browser()
+        self.run_uploads.side_effect = RuntimeError("model failed")
+        self.assertEqual(self.post(client, token).status_code, 422)
+        self.run_uploads.side_effect = None
+        self.assertEqual(self.post(client, token).status_code, 200)
+        self.assertIsNone(cache.get(browser_lock_key(token)))
+        self.assertIsNone(cache.get(SLOT_KEY_PREFIX + "0"))
+
+    def test_uploads_over_the_site_ceiling_are_told_the_service_is_busy(self):
+        cache.add(SLOT_KEY_PREFIX + "0", 1, 60)
+        client, token = self.browser()
+        response = self.post(
+            client, token, env={"ASTRODASH_TWINS_UPLOAD_MAX_CONCURRENT": "1"}
+        )
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("busy", response.json()["error"])
+        self.run_uploads.assert_not_called()
+        self.assertIsNone(cache.get(browser_lock_key(token)))
+
+    def test_the_cache_key_holds_no_raw_cookie_value(self):
+        client, token = self.browser()
+        keys = []
+        real_add = cache.add
+
+        def record(key, *args, **kwargs):
+            keys.append(key)
+            return real_add(key, *args, **kwargs)
+
+        with mock.patch.object(cache, "add", side_effect=record):
+            self.post(client, token)
+        self.assertTrue(keys)
+        self.assertFalse(any(token in key for key in keys))
+
+    def test_an_unreachable_cache_lets_the_upload_through(self):
+        client, token = self.browser()
+        with mock.patch.object(
+            cache, "add", side_effect=ConnectionError("no redis")
+        ), self.assertLogs("astrodash.twins_upload_limits", level="WARNING"):
+            response = self.post(client, token)
+        self.assertEqual(response.status_code, 200)
