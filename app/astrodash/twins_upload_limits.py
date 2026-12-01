@@ -327,7 +327,7 @@ class UploadGate:
             return "busy"
         except Exception as exc:  # noqa: BLE001 - the gate is best-effort
             logger.warning("Upload concurrency unenforced; cache unavailable: %s", exc)
-            self.held = []
+            self.exit()
             return None
 
     def exit(self) -> None:

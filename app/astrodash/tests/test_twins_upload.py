@@ -36,6 +36,7 @@ from astrodash.infrastructure.ml.classifiers.daep.build import build_daep
 from astrodash.twins_upload_limits import (
     SLOT_KEY_PREFIX,
     CappedMemoryUploadHandler,
+    UploadGate,
     UploadLimits,
     UploadRefused,
     browser_lock_key,
@@ -597,3 +598,23 @@ class RunUploadsTests(SimpleTestCase):
             "astrodash.daep_upload_runtime", level="WARNING"
         ):
             run_uploads([("sn.txt", realistic_spectrum())], mode="observer_frame")
+
+
+@override_settings(CACHES=LOCMEM_CACHE)
+class GateCacheFailureTests(SimpleTestCase):
+    def test_a_cache_error_after_the_browser_lock_releases_it(self):
+        cache.clear()
+        token = "a" * 32
+        real_add = cache.add
+
+        def fail_on_slot(key, *args, **kwargs):
+            if key.startswith(SLOT_KEY_PREFIX):
+                raise ConnectionError("redis went away")
+            return real_add(key, *args, **kwargs)
+
+        gate = UploadGate(token)
+        with mock.patch.object(cache, "add", side_effect=fail_on_slot), self.assertLogs(
+            "astrodash.twins_upload_limits", level="WARNING"
+        ):
+            self.assertIsNone(gate.enter())
+        self.assertIsNone(cache.get(browser_lock_key(token)))
