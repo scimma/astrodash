@@ -158,6 +158,13 @@ class Settings(BaseSettings):
     daep_twins_multi_object_server_dir: str = Field(
         "/mnt/astrodash-data/explorer/daep_multi_object_server"
     )
+    # Uploaded-spectrum twins search runs inference in a web worker, so each
+    # request is bounded; see astrodash/twins_upload_limits.py.
+    twins_upload_max_request_bytes: int = Field(64 * 1024 * 1024)
+    twins_upload_max_files: int = Field(30)
+    twins_upload_max_file_bytes: int = Field(40 * 1024 * 1024)
+    twins_upload_max_zip_members: int = Field(250)
+    twins_upload_max_decompressed_bytes: int = Field(128 * 1024 * 1024)
 
     # Template and Line List Paths (External data directory)
     # Resolved in model_validator when default path is missing (e.g. dev without /mnt/astrodash-data)

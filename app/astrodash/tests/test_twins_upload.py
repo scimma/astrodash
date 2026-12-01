@@ -7,16 +7,22 @@ volume, so nothing here reads ``/mnt/astrodash-data``.
 """
 
 import datetime
+import io
 import json
 import os
 import pickle
 import tempfile
+import zipfile
 from pathlib import Path
 from unittest import mock
 
 import numpy as np
 import torch
-from django.test import SimpleTestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.files.uploadhandler import TemporaryFileUploadHandler
+from django.middleware.csrf import _get_new_csrf_string
+from django.test import Client, SimpleTestCase
+from django.urls import reverse
 
 from astrodash.daep_inference import (
     DatasetUnavailable,
@@ -25,6 +31,12 @@ from astrodash.daep_inference import (
 )
 from astrodash.infrastructure.explorer import daep_bundle
 from astrodash.infrastructure.ml.classifiers.daep.build import build_daep
+from astrodash.twins_upload_limits import (
+    CappedMemoryUploadHandler,
+    UploadLimits,
+    UploadRefused,
+    read_uploads,
+)
 
 TOKENS, DIM = 16, 64
 TINY_CFG = {
@@ -192,3 +204,155 @@ class MatcherTests(SimpleTestCase):
     def test_an_unknown_dataset_is_refused(self):
         with self.assertRaises(DatasetUnavailable):
             matcher_for("no_such_dataset")
+
+
+def spectrum_text(rows: int = 40, pad: int = 0) -> bytes:
+    """A small two-column ASCII spectrum, optionally padded with comment lines."""
+    lines = [f"{4000 + 10 * i} {1.0 + 0.01 * i}" for i in range(rows)]
+    return ("\n".join(lines) + "\n" + "#" * pad).encode()
+
+
+def zip_of(members: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in members.items():
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
+def mark_encrypted(data: bytes, name: bytes) -> bytes:
+    """Set the encryption flag on one entry; Python's writer always clears it."""
+    out = bytearray(data)
+    for signature, flag_offset, name_offset in (
+        (b"PK\x03\x04", 6, 30),
+        (b"PK\x01\x02", 8, 46),
+    ):
+        start = 0
+        while (start := out.find(signature, start)) != -1:
+            if out[start + name_offset : start + name_offset + len(name)] == name:
+                out[start + flag_offset] |= 0x1
+            start += 4
+    return bytes(out)
+
+
+class UploadLimitViewTests(SimpleTestCase):
+    match_url = reverse("astrodash:twins_upload_match")
+    preview_url = reverse("astrodash:twins_upload_preflight")
+
+    def setUp(self):
+        self.client = Client(enforce_csrf_checks=True)
+        self.token = _get_new_csrf_string()
+        self.client.cookies["csrftoken"] = self.token
+        run = mock.patch(
+            "astrodash.daep_upload_runtime.run_uploads",
+            return_value=[{"status": "matched"}],
+        )
+        self.run_uploads = run.start()
+        self.addCleanup(run.stop)
+
+    def post(self, files, url=None, token=True, env=None):
+        data = {"spectra": files, "dataset": "rest_frame"}
+        headers = {"HTTP_X_CSRFTOKEN": self.token} if token else {}
+        with mock.patch.dict(os.environ, env or {}):
+            return self.client.post(url or self.match_url, data, **headers)
+
+    def test_too_many_files_is_refused_naming_the_limit(self):
+        files = [SimpleUploadedFile(f"s{i}.txt", spectrum_text()) for i in range(3)]
+        response = self.post(files, env={"ASTRODASH_TWINS_UPLOAD_MAX_FILES": "2"})
+        self.assertEqual(response.status_code, 413)
+        self.assertIn("up to 2 files", response.json()["error"])
+        self.run_uploads.assert_not_called()
+
+    def test_an_oversized_declared_length_is_refused_before_parsing(self):
+        receive = mock.patch.object(
+            CappedMemoryUploadHandler, "receive_data_chunk", autospec=True
+        )
+        with receive as received:
+            response = self.post(
+                [SimpleUploadedFile("big.txt", spectrum_text(pad=5000))],
+                env={"ASTRODASH_TWINS_UPLOAD_MAX_REQUEST_BYTES": "1000"},
+            )
+        self.assertEqual(response.status_code, 413)
+        received.assert_not_called()
+        self.run_uploads.assert_not_called()
+
+    def test_an_accepted_upload_creates_no_temporary_file(self):
+        big = SimpleUploadedFile("big.txt", spectrum_text(pad=3 * 1024 * 1024))
+        with mock.patch.object(
+            TemporaryFileUploadHandler,
+            "new_file",
+            side_effect=AssertionError("spooled"),
+        ):
+            response = self.post([big])
+        self.assertEqual(response.status_code, 200)
+        self.run_uploads.assert_called_once()
+
+    def test_a_request_without_a_csrf_token_is_refused(self):
+        response = self.post(
+            [SimpleUploadedFile("s.txt", spectrum_text())], token=False
+        )
+        self.assertEqual(response.status_code, 403)
+        self.run_uploads.assert_not_called()
+
+    def test_a_request_within_the_limits_reaches_inference(self):
+        response = self.post([SimpleUploadedFile("s.txt", spectrum_text())])
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["matched"], 1)
+        self.run_uploads.assert_called_once()
+
+    def test_preview_applies_the_same_limits(self):
+        files = [SimpleUploadedFile(f"s{i}.txt", spectrum_text()) for i in range(3)]
+        response = self.post(
+            files, url=self.preview_url, env={"ASTRODASH_TWINS_UPLOAD_MAX_FILES": "2"}
+        )
+        self.assertEqual(response.status_code, 413)
+
+
+class DecompressedBudgetTests(SimpleTestCase):
+    def test_compressible_zips_over_the_budget_are_refused_before_inference(self):
+        zips = [
+            SimpleUploadedFile(
+                f"z{i}.zip", zip_of({f"s{i}.txt": spectrum_text(pad=60_000)})
+            )
+            for i in range(3)
+        ]
+        client = Client()
+        with mock.patch.dict(
+            os.environ, {"ASTRODASH_TWINS_UPLOAD_MAX_DECOMPRESSED_BYTES": "100000"}
+        ), mock.patch("astrodash.daep_upload_runtime.matcher_for") as matcher:
+            response = client.post(
+                reverse("astrodash:twins_upload_match"),
+                {"spectra": zips, "dataset": "rest_frame"},
+            )
+        self.assertEqual(response.status_code, 413)
+        self.assertIn("after unzipping", response.json()["error"])
+        matcher.assert_not_called()
+
+    def test_unsafe_nested_and_oversized_members_are_handled_per_member(self):
+        limits = UploadLimits(
+            max_request_bytes=10**7,
+            max_files=5,
+            max_file_bytes=2000,
+            max_members=10,
+            max_decompressed_bytes=10**7,
+        )
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("../evil.txt", spectrum_text())
+            archive.writestr("locked.txt", spectrum_text())
+            archive.writestr("inner.zip", zip_of({"x.txt": spectrum_text()}))
+            archive.writestr("big.txt", spectrum_text(pad=5000))
+            archive.writestr("good.txt", spectrum_text())
+        data = mark_encrypted(buffer.getvalue(), b"locked.txt")
+        rows = dict(read_uploads([("bundle.zip", data)], limits))
+        self.assertEqual(rows["../evil.txt"], b"")
+        self.assertEqual(rows["locked.txt"], b"")
+        self.assertEqual(rows["big.txt"], b"")
+        self.assertNotIn("inner.zip", rows)
+        self.assertEqual(rows["good.txt"], spectrum_text())
+
+    def test_too_many_zip_entries_refuses_the_request(self):
+        limits = UploadLimits(10**7, 5, 10**6, 2, 10**7)
+        data = zip_of({f"s{i}.txt": spectrum_text() for i in range(3)})
+        with self.assertRaises(UploadRefused):
+            list(read_uploads([("many.zip", data)], limits))

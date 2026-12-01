@@ -12,6 +12,7 @@ from django.middleware.csrf import get_token
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
+from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from django.urls import reverse
 from datetime import datetime, timezone
 from pathlib import Path
@@ -53,6 +54,13 @@ from astrodash.core.model_access import (
 from astrodash.surfaces import declared_surfaces
 from astrodash.infrastructure.explorer import daep_bundle
 from astrodash.middleware import TWINS_BUNDLE_URL_PREFIX
+from astrodash.twins_upload_limits import (
+    REFUSAL_ATTRIBUTE,
+    CappedMemoryUploadHandler,
+    UploadLimits,
+    UploadRefused,
+    declared_length_refusal,
+)
 from astrodash.services import (
     get_config,
     get_spectrum_processing_service,
@@ -2181,38 +2189,89 @@ def _format_results(results):
     return sanitize_for_json({'best_matches': formatted_matches})
 
 
-# BEGIN TRANSIENT DAEP SPECTRUM UPLOAD ENDPOINTS
-@require_POST
-def twins_upload_preflight(request):
-    """Read each file (including ZIP members) and return per-file metadata preview."""
-    from astrodash.upload_preflight import MAX_TOTAL_BYTES
-    from astrodash.daep_upload_runtime import preview
-    files=request.FILES.getlist('spectra')
-    if not files or len(files)>30 or sum(f.size for f in files)>MAX_TOTAL_BYTES:
-        return JsonResponse({'error':'Select up to 30 files, maximum 256 MB'},status=413)
-    try:
-        rows=preview([(f.name,f.read()) for f in files])
-    except (ValueError,RuntimeError,FileNotFoundError,ImportError) as exc:
-        return JsonResponse({'error':str(exc)[:600]},status=422)
-    return JsonResponse({'results':rows})
+# Uploaded-spectrum twins search. Each route is a CSRF-exempt outer view that
+# refuses an oversized request before Django parses its body, and installs an
+# in-memory upload handler capped at the upload limits, then hands the request
+# to a CSRF-protected inner view. Django's CSRF check reads the whole body, so
+# the limits must be in place before it runs. Uploaded spectra are never
+# written to disk or kept after the response.
 
-@require_POST
-def twins_upload_match(request):
-    """Run per-file DAEP inference without persisting uploaded data."""
-    import json
-    from astrodash.upload_preflight import MAX_TOTAL_BYTES
-    from astrodash.daep_upload_runtime import run_uploads
-    files=request.FILES.getlist('spectra')
-    if not files or len(files)>30 or sum(f.size for f in files)>MAX_TOTAL_BYTES:
-        return JsonResponse({'error':'Select up to 30 files, maximum 256 MB'},status=413)
+
+def _upload_too_large(message: str) -> JsonResponse:
+    return JsonResponse({"error": message}, status=413)
+
+
+def _bounded_upload(inner):
+    """Wrap an upload view so its limits apply before the body is read."""
+    protected = csrf_protect(inner)
+
+    @csrf_exempt
+    @require_POST
+    def outer(request):
+        limits = UploadLimits.from_settings()
+        refusal = declared_length_refusal(request, limits)
+        if refusal:
+            return _upload_too_large(refusal)
+        request.upload_handlers = [CappedMemoryUploadHandler(request, limits)]
+        return protected(request, limits)
+
+    outer.__name__ = inner.__name__
+    outer.__doc__ = inner.__doc__
+    return outer
+
+
+def _uploaded_files(request):
+    """Return the parsed upload as (name, file) pairs, or a refusal response."""
+    files = request.FILES.getlist("spectra")
+    refusal = getattr(request, REFUSAL_ATTRIBUTE, None)
+    if refusal:
+        return None, _upload_too_large(refusal)
+    if not files:
+        return None, JsonResponse({"error": "Select at least one spectrum file"}, status=400)
+    return [(f.name, f) for f in files], None
+
+
+def _twins_upload_preflight(request, limits):
+    """Read each file (including ZIP members) and return per-file metadata preview."""
+    from astrodash.daep_upload_runtime import preview
+
+    files, refused = _uploaded_files(request)
+    if refused:
+        return refused
     try:
-        overrides=json.loads(request.POST.get('metadata_overrides','{}'))
-        if not isinstance(overrides,dict) or len(overrides)>250:
-            raise ValueError('Invalid per-file metadata')
-        rows=run_uploads([(f.name,f.read()) for f in files],
-                         mode=request.POST.get('dataset','rest_frame'),overrides=overrides)
-    except (ValueError,KeyError,RuntimeError,ImportError,FileNotFoundError) as exc:
-        return JsonResponse({'error':str(exc)[:600]},status=422)
-    return JsonResponse({'results':rows,'matched':sum(r['status']=='matched' for r in rows)})
-# END TRANSIENT DAEP SPECTRUM UPLOAD ENDPOINTS
+        rows = preview(files, limits)
+    except UploadRefused as exc:
+        return _upload_too_large(str(exc))
+    except (ValueError, RuntimeError, FileNotFoundError, ImportError) as exc:
+        return JsonResponse({"error": str(exc)[:600]}, status=422)
+    return JsonResponse({"results": rows})
+
+
+def _twins_upload_match(request, limits):
+    """Run per-file DAEP inference without persisting uploaded data."""
+    from astrodash.daep_upload_runtime import run_uploads
+
+    files, refused = _uploaded_files(request)
+    if refused:
+        return refused
+    try:
+        overrides = json.loads(request.POST.get("metadata_overrides", "{}"))
+        if not isinstance(overrides, dict) or len(overrides) > 250:
+            raise ValueError("Invalid per-file metadata")
+        rows = run_uploads(
+            files,
+            mode=request.POST.get("dataset", "rest_frame"),
+            overrides=overrides,
+            limits=limits,
+        )
+    except UploadRefused as exc:
+        return _upload_too_large(str(exc))
+    except (ValueError, KeyError, RuntimeError, ImportError, FileNotFoundError) as exc:
+        return JsonResponse({"error": str(exc)[:600]}, status=422)
+    matched = sum(r["status"] == "matched" for r in rows)
+    return JsonResponse({"results": rows, "matched": matched})
+
+
+twins_upload_preflight = _bounded_upload(_twins_upload_preflight)
+twins_upload_match = _bounded_upload(_twins_upload_match)
 

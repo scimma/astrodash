@@ -1,42 +1,22 @@
 """Transient uploaded-spectrum inference against validated DAEP reference bundles."""
 from __future__ import annotations
 from pathlib import Path
-import io
-import zipfile
 import numpy as np
-from astrodash.upload_preflight import (
-    SUPPORTED, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_MEMBERS,
-    _parse_ascii, _parse_fits, inspect_spectrum,
-)
+from astrodash.upload_preflight import _parse_ascii, _parse_fits, inspect_spectrum
+from astrodash.twins_upload_limits import UploadLimits, read_uploads
 from astrodash.daep_upload_metadata import detect, _units, suggested_wavelength_unit
 from astrodash.daep_inference import DatasetUnavailable, matcher_for
 from astrodash.infrastructure.explorer.daep_bundle import TWINS_DATASETS
 
 DATASET_IDS = tuple(d.id for d in TWINS_DATASETS)
 
-def file_rows(files):
-    """Yield individual files and ZIP members, enforcing preflight resource limits."""
-    total=0
-    for name, raw in files:
-        total += len(raw)
-        if total > MAX_TOTAL_BYTES: raise ValueError('Maximum upload size is 256 MB')
-        if Path(name).suffix.lower() != '.zip':
-            yield name, raw
-            continue
-        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-            infos=[m for m in archive.infolist() if not m.is_dir()]
-            if len(infos)>MAX_MEMBERS or sum(m.file_size for m in infos)>MAX_TOTAL_BYTES:
-                raise ValueError('ZIP exceeds member count or uncompressed size limit')
-            for item in infos:
-                nm=item.filename
-                if nm.startswith('/') or '..' in Path(nm).parts or '\\' in nm or item.flag_bits&1:
-                    yield nm, b''
-                elif Path(nm).suffix.lower() in SUPPORTED:
-                    yield nm, archive.read(item) if item.file_size<=MAX_FILE_BYTES else b''
+def file_rows(files, limits=None):
+    """Yield individual files and ZIP members within the request's upload limits."""
+    return read_uploads(files, limits or UploadLimits.from_settings())
 
-def preview(files):
+def preview(files, limits=None):
     rows=[]
-    for idx,(name,raw) in enumerate(file_rows(files)):
+    for idx,(name,raw) in enumerate(file_rows(files, limits)):
         check=inspect_spectrum(name,raw)
         row={'index':idx, 'filename':name, 'status':check.status, 'reason':check.reason,
              'n_samples':check.n_samples,'wavelength_min':check.wavelength_min,'wavelength_max':check.wavelength_max}
@@ -79,10 +59,10 @@ def _values(filename,raw,mode,metadata,override):
         mask_telluric=False)
     return found,w,v,mask,None,'not_applied'
 
-def run_uploads(files,*,mode,overrides=None):
+def run_uploads(files,*,mode,overrides=None,limits=None):
     if mode not in DATASET_IDS: raise ValueError('Unknown DAEP model')
     overrides=overrides or {}
-    items=list(file_rows(files))
+    items=list(file_rows(files, limits))
     output=[]; model=None; model_error=None
     for idx,(filename,raw) in enumerate(items):
         row={'index':idx,'filename':filename,'status':'rejected'}
