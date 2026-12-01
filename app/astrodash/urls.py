@@ -24,7 +24,6 @@ urlpatterns = [
     path("twins/selection/", ui_views.twins_selection, name="twins_selection"),
     path("consent/", ui_views.usage_consent, name="usage_consent"),
     path("privacy/", ui_views.privacy, name="privacy"),
-    path("twins/reviewed-literature.json", ui_views.twins_reviewed_literature, name="twins_reviewed_literature"),
     path("twins/upload-match/", ui_views.twins_upload_match, name="twins_upload_match"),
     path("twins/upload-check/", ui_views.twins_upload_preflight, name="twins_upload_preflight"),
     path("classify/twins/", ui_views.dash_twins, name="dash_twins"),

@@ -293,9 +293,15 @@ def spectral_twins(request):
         "selectionReportUrl": reverse("astrodash:twins_selection"),
         "csrfToken": get_token(request),
     }
-    twins_config["literatureUrl"] = reverse(
-        "astrodash:twins_reviewed_literature"
+    literature = (
+        Path(config.daep_twins_literature_dir) / daep_bundle.LITERATURE_FILENAME
     )
+    if literature.is_file():
+        twins_config["literatureUrl"] = (
+            TWINS_BUNDLE_URL_PREFIX
+            + daep_bundle.LITERATURE_URL_SUFFIX
+            + daep_bundle.LITERATURE_FILENAME
+        )
     context["twins_config"] = twins_config
     return render(request, "astrodash/explorer/spectral_twins.html", context)
 
@@ -2210,38 +2216,3 @@ def twins_upload_match(request):
     return JsonResponse({'results':rows,'matched':sum(r['status']=='matched' for r in rows)})
 # END TRANSIENT DAEP SPECTRUM UPLOAD ENDPOINTS
 
-
-def twins_reviewed_literature(request):
-    """Read the verified six-field reviewed phase catalog, bypassing stale bundle URLs."""
-    import json as _json
-    from collections import Counter as _Counter
-    from django.http import HttpResponse as _HttpResponse
-    path = (
-        Path(__file__).resolve().parent
-        / "data"
-        / "phase_literature"
-        / daep_bundle.LITERATURE_FILENAME
-    )
-    if not path.is_file():
-        return JsonResponse({'error': 'Reviewed literature catalog not installed'}, status=503)
-    raw = path.read_bytes()
-    try:
-        data = _json.loads(raw)
-    except (ValueError, UnicodeDecodeError):
-        return JsonResponse(
-            {"error": "Reviewed literature catalog is invalid JSON"},
-            status=503,
-        )
-    if (
-        not isinstance(data, dict)
-        or not data
-        or any(not isinstance(row, list) or len(row) != 6
-               for row in data.values())
-    ):
-        return JsonResponse(
-            {"error": "Reviewed literature catalog schema mismatch"},
-            status=503,
-        )
-    response = _HttpResponse(raw, content_type='application/json')
-    response['Cache-Control']='no-store, no-cache, must-revalidate'
-    return response

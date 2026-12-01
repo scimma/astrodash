@@ -1922,11 +1922,8 @@ async function loadMetadata() {
 // Aborting through the signal counts as a failure.
 async function loadLiteratureCatalog(signal) {
   try {
-    const catalogURL = new URL(window.ASTRODASH_TWINS_ENDPOINTS.literature, window.location.href);
-    catalogURL.searchParams.set('reviewed_schema', 'peak_band_v2_20261116');
-    // Avoid a cached four-field response after the six-field catalog is updated.
-    catalogURL.searchParams.set('fresh', String(Date.now()));
-    const r = await fetch(catalogURL.toString(), {signal, cache: 'no-store'});
+    if (!CONFIG.literatureUrl) return {};
+    const r = await fetch(CONFIG.literatureUrl, {signal});
     if (!r.ok) return {};
     const catalog = await r.json();
     if (!catalog || typeof catalog !== 'object' || Array.isArray(catalog)) return {};
