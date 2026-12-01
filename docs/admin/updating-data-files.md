@@ -225,34 +225,40 @@ re-downloads files that have changed.
 
 ### Update the image tag in the GitOps repo
 
-If you built a new image with a new tag, update the image tag in the
-appropriate values file in the `astrodash-k8s-gitops` repository:
+If you built a new image with a new tag, change the image tag in the
+appropriate values file in the `astrodash-k8s-gitops` repository. Do not commit
+to its `main` directly: whatever reaches `main` is deployed. Make the change on
+a branch and land it by merge request, which the maintainer merges.
 
 For dev:
 
 ```bash
-# Edit apps/astrodash/values-dev.yaml
-# Change image.tag to the new tag
 cd /path/to/astrodash-k8s-gitops
+git switch main
+git pull --ff-only origin main
+git switch -c chore/dev-image-<new-tag>
+# Edit apps/astrodash/values-dev.yaml: change image.tag to <new-tag>
 git add apps/astrodash/values-dev.yaml
 git commit -m "chore: update dev image tag to <new-tag>"
-git push
+git push origin chore/dev-image-<new-tag>
 ```
 
-For prod:
+For prod, the same with `values-prod.yaml` and a `chore/prod-image-<new-tag>`
+branch.
 
-```bash
-# Edit apps/astrodash/values-prod.yaml
-# Change image.tag to the new tag
-cd /path/to/astrodash-k8s-gitops
-git add apps/astrodash/values-prod.yaml
-git commit -m "chore: update prod image tag to <new-tag>"
-git push
-```
+Then open a merge request from that branch into `main` in the GitLab web UI.
+The gitops project runs no pipeline, so the MR shows no checks; put the
+`helm template` output diff for the environment in its description. (An agent
+using the machine account pushes the branch to its fork and opens the MR with
+`glab` instead.)
 
-ArgoCD will auto-sync and deploy pods with the new image. The init container
-will compare the local data files against the updated manifest and download
-any new or changed files.
+After the merge, ArgoCD syncs within a few minutes and deploys pods with the
+new image. A merged MR is not yet deployed: confirm the new tag in the site
+footer. The web Deployment uses the `Recreate` strategy, so the site is down
+while the old pod stops and the new one starts. The new pod's init container
+compares the local data files against the updated manifest and downloads any
+new or changed files before the web container starts, so a release that adds
+large data files has a longer outage.
 
 ### Force re-download with the same image tag
 
