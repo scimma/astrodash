@@ -19,10 +19,9 @@ def no_phase_spectra_embed(spectra_embd, wavelength, flux):
                 dim=-1,
             )
         )
-    return (
-        spectra_embd.flux_embd(flux[:, :, None])
-        + spectra_embd.wavelength_embd_layer(wavelength)
-    )
+    return spectra_embd.flux_embd(
+        flux[:, :, None]
+    ) + spectra_embd.wavelength_embd_layer(wavelength)
 
 
 def patch_model_no_phase(model):
