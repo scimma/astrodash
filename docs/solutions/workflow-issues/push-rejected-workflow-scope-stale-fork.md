@@ -1,6 +1,7 @@
 ---
 title: "Fork push rejected for `workflow` scope when origin/main lags upstream"
 date: 2026-08-10
+last_updated: 2026-12-01
 category: workflow-issues
 module: Git fork workflow / GitHub Actions
 problem_type: workflow_issue
@@ -17,12 +18,18 @@ tags: [git, github, workflow-scope, fork, personal-access-token, ci]
 
 ## Context
 
-This repo uses a fork-based workflow: `origin` is the maintainer's fork
-(`github.com/skoranda/astrodash`) and `upstream` is canonical
-(`github.com/scimma/astrodash`). Feature branches are cut from local `main`
-(kept level with `upstream/main`) and pushed to `origin` to open pull requests.
-Inside the VM, git authenticates to GitHub over HTTPS with a `GH_TOKEN`
-Personal Access Token.
+**The setup this happened in is gone.** In 2026-08 this repo used a fork-based
+workflow: `origin` was the maintainer's fork (`github.com/skoranda/astrodash`),
+`upstream` canonical (`github.com/scimma/astrodash`), and the VM pushed feature
+branches to `origin` over HTTPS with a `GH_TOKEN` Personal Access Token that
+lacked the `workflow` scope. Today the VM has no `GH_TOKEN`, `origin` is
+read-only to it, and branches go to the `skoranda-agent` fork (the `bot`
+remote) with that account's `gh` token, which carries the `workflow` scope, so
+this rejection cannot occur on the current path. The mechanism below still
+applies to any push made with a token that lacks the `workflow` scope, to any
+fork whose default branch lags `upstream`.
+
+What happened then:
 
 While preparing a one-line footer fix (issue #51), the branch push to `origin`
 was rejected outright:
@@ -60,8 +67,8 @@ git log --oneline origin/main..<branch> -- .github/workflows/ # the offenders
 If the second command prints anything, that is what trips the guard.
 
 Preferred fix -- get `origin/main` current so the branch's unique range no
-longer includes workflow commits (this repo: the maintainer pushes `origin/main`
-up to `upstream/main` from a context that has `workflow` scope):
+longer includes workflow commits (in the 2026-08 setup, the maintainer pushed
+`origin/main` up to `upstream/main` from a context that had `workflow` scope):
 
 ```bash
 # after origin/main is fast-forwarded to upstream/main:
@@ -121,5 +128,5 @@ $ git push -u origin fix/footer-nsf-disclaimer
 ```
 
 ## Related
-- Repo CLAUDE.md "Git workflow" section (fork remotes, VM HTTPS + GH_TOKEN rewrite)
+- Repo CLAUDE.md "Git workflow" section (current remotes: the `bot` push target, no `GH_TOKEN`, the HTTPS rewrite)
 - upstream issue scimma/astrodash#51 (the footer change that surfaced this)
