@@ -127,6 +127,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "users.context_processors.user_profile",
+                "astrodash.core.usage.context_processors.usage_consent",
             ]
         },
     }
@@ -263,6 +264,13 @@ LOGGING = {
         'mozilla_django_oidc': {
             'handlers': ['console'],
             'level': 'INFO'
+        },
+        # Usage recording reports its state at startup and each dropped write.
+        # No root logger is configured, so without this its INFO lines are lost.
+        'astrodash.usage': {
+            'handlers': ['console'],
+            'level': 'INFO',
+            'propagate': False,
         },
     }
 }

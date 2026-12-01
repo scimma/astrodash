@@ -157,6 +157,7 @@
       </div>
     </div>
   </nav>
+  {% block usage_consent_banner %}{% if usage_recording and usage_consent_state == "unanswered" %}{% include "astrodash/_consent_banner.html" %}{% endif %}{% endblock %}
 
   <div class="container bg-light">
     {% block body %}
@@ -186,6 +187,7 @@
         {% endif %}
         "><i class="bi-life-preserver" role="img" aria-label="Help"></i> Contact us</a>
         <span style="font-size: 1.2rem; color: #c9c9c9">//</span> <a href="https://github.com/scimma/astrodash/issues"><i class="bi-github" role="img" aria-label="GitHub"></i> Report bugs/issues</a>
+        {% if usage_recording %}<span style="font-size: 1.2rem; color: #c9c9c9">//</span> <a href="{% url 'astrodash:privacy' %}">Privacy</a>{% endif %}
         <span style="margin-left:2px">
           <span class="text-muted"><span style="font-size: 1.2rem; color: #c9c9c9">//</span>
             <a href="https://www.space.mit.edu/">MIT Kavli</a> /

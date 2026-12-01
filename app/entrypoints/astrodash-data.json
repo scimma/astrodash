@@ -108,6 +108,18 @@
     "size": 16301557
   },
   {
+    "path": "geoip/dbip-asn-lite.mmdb",
+    "version_id": "CuCoEe5qK75VE5uocDJjSQqv211GGs9",
+    "etag": "292c9c1123635127fff445342ddfa3a8",
+    "size": 9648279
+  },
+  {
+    "path": "geoip/dbip-country-lite.mmdb",
+    "version_id": "MYHha1Q4blxSURZJOWm4Z8h5ZfgkH5p",
+    "etag": "5974b336a7409ec854f67eacd52c2061",
+    "size": 8515063
+  },
+  {
     "path": "pre_trained_models/1dcnn/noz/class_mapping.json",
     "version_id": "RomnCvcQjDW6QK87j2Wv3sYsHMo0-nI",
     "etag": "7d69c6fe4e40cae17f65c824e133d807",

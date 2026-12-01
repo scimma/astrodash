@@ -30,7 +30,7 @@ run/astrodash.test.sh slim_dev
 
 ### Version string in the footer
 
-On the `full_dev` and `slim_dev` profiles, `astrodashctl` runs `git describe --tags --always` on the host at up-time and exports the result as `APP_VERSION`. The Django app reads it and shows it in the page footer, in the `/healthz` payload, and in the startup log line emitted by `AstroDashConfig.ready()`. So the footer names the commit the stack was launched from — useful when running multiple worktrees or branches side by side.
+On the `full_dev` and `slim_dev` profiles, `astrodashctl` runs `git describe --tags --always` on the host at up-time and exports the result as `APP_VERSION`. The Django app reads it and shows it in the page footer and in the startup log line emitted by `AstroDashConfig.ready()`. (There is no `/healthz` route; the dormant health builder in `core/monitoring.py` is not wired to a URL.) So the footer names the commit the stack was launched from — useful when running multiple worktrees or branches side by side.
 
 The value is a snapshot at up-time, not live per request. A commit made after `astrodashctl full_dev up` doesn't refresh the footer until the next `up` (`docker compose restart app` alone does not re-interpolate compose vars). `--dirty` is intentionally omitted: the dev overlay bind-mounts `app/` into the container, so running code diverges from the snapshotted working tree the moment you edit after `up`, and a stale `-dirty` (or non-dirty) suffix would report false state.
 
