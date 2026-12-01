@@ -53,12 +53,18 @@ class TwinsDataset:
         label: The name shown in the dataset selector.
         dir_setting: The settings field holding the bundle directory.
         url_suffix: Where the bundle is served, relative to the bundle prefix.
+        server_dir_setting: The settings field holding the server-only
+            reference latents that uploaded spectra are matched against.
+        encoder_setting: The settings field holding the encoder checkpoint
+            that embeds uploaded spectra for this dataset.
     """
 
     id: str
     label: str
     dir_setting: str
     url_suffix: str
+    server_dir_setting: str
+    encoder_setting: str
 
     def directory(self, settings: Any) -> Path:
         """Return this dataset's bundle directory.
@@ -75,18 +81,29 @@ class TwinsDataset:
 # The rest-frame dataset is the original bundle and keeps the bare prefix, so
 # its URLs and cache keys are unchanged.
 TWINS_DATASETS = (
-    TwinsDataset("rest_frame", "Rest-Frame", "daep_twins_bundle_dir", ""),
+    TwinsDataset(
+        "rest_frame",
+        "Rest-Frame",
+        "daep_twins_bundle_dir",
+        "",
+        "daep_twins_server_dir",
+        "daep_twins_encoder_path",
+    ),
     TwinsDataset(
         "observer_frame",
         "Observer-Frame",
         "daep_twins_observer_frame_dir",
         "observer_frame/",
+        "daep_twins_observer_frame_server_dir",
+        "daep_twins_observer_frame_encoder_path",
     ),
     TwinsDataset(
         "multi_object_rest",
         "Multi-Object",
         "daep_twins_multi_object_dir",
         "multi_object_rest/",
+        "daep_twins_multi_object_server_dir",
+        "daep_twins_multi_object_encoder_path",
     ),
 )
 DEFAULT_TWINS_DATASET = TWINS_DATASETS[0]

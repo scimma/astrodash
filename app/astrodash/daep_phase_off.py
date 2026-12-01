@@ -1,8 +1,11 @@
 """Phase-off forward methods for the frozen WISeREP DAEP checkpoints."""
 
+import logging
 import types
 
 import torch
+
+logger = logging.getLogger(__name__)
 
 
 def no_phase_spectra_embed(spectra_embd, wavelength, flux):
@@ -49,9 +52,11 @@ def patch_model_no_phase(model):
             module.forward = types.MethodType(score_forward_no_phase, module)
             patched["score"] += 1
 
-    print("[phase OFF] patched DAEP to remove phase token entirely")
-    print(f"[phase OFF] patched encoder modules: {patched['encoder']}")
-    print(f"[phase OFF] patched score modules  : {patched['score']}")
+    logger.debug(
+        "Phase-off DAEP patch: %d encoder and %d score modules",
+        patched["encoder"],
+        patched["score"],
+    )
 
     if patched["encoder"] == 0 or patched["score"] == 0:
         raise RuntimeError(

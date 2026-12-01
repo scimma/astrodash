@@ -139,6 +139,25 @@ class Settings(BaseSettings):
     daep_twins_literature_dir: str = Field(
         "/mnt/astrodash-data/explorer/daep_literature"
     )
+    # Uploaded-spectrum twins search: each dataset's encoder and its server-only
+    # reference latents (written by prepare_twins_bundle). The rest-frame
+    # encoder is the published latent encoder its bundle was built from.
+    daep_twins_encoder_path: str = Field(
+        "/mnt/astrodash-data/pre_trained_models/latent/z/encoder.pt"
+    )
+    daep_twins_server_dir: str = Field("/mnt/astrodash-data/explorer/daep_server")
+    daep_twins_observer_frame_encoder_path: str = Field(
+        "/mnt/astrodash-data/pre_trained_models/daep_twins/observer_frame/encoder.pt"
+    )
+    daep_twins_observer_frame_server_dir: str = Field(
+        "/mnt/astrodash-data/explorer/daep_observer_frame_server"
+    )
+    daep_twins_multi_object_encoder_path: str = Field(
+        "/mnt/astrodash-data/pre_trained_models/daep_twins/multi_object_rest/encoder.pt"
+    )
+    daep_twins_multi_object_server_dir: str = Field(
+        "/mnt/astrodash-data/explorer/daep_multi_object_server"
+    )
 
     # Template and Line List Paths (External data directory)
     # Resolved in model_validator when default path is missing (e.g. dev without /mnt/astrodash-data)
