@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 from urllib.request import urlopen
 
+from .paths import CATALOG_URL_PATH, default_catalog
+
 REQUIRED_MODULES = (
     'astrodash.daep_inference',
     'astrodash.daep_upload_core',
@@ -21,7 +23,7 @@ REQUIRED_MODULES = (
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--base-url', default='http://localhost:4000')
-    p.add_argument('--catalog', default='app/astrodash/data/phase_literature/literature_phases.json')
+    p.add_argument('--catalog', default=str(default_catalog()))
     p.add_argument('--python', default=sys.executable, help='Python executable with Django dependencies')
     p.add_argument('--skip-imports', action='store_true', help='If app dependencies are only available in Docker')
     args = p.parse_args()
@@ -34,10 +36,10 @@ def main():
         local = load(src)
         print('Catalog entries:', len(local))
         try:
-            with urlopen(args.base_url.rstrip('/') + '/astrodash/twins/reviewed-literature.json', timeout=15) as resp:
+            with urlopen(args.base_url.rstrip('/') + CATALOG_URL_PATH, timeout=15) as resp:
                 remote = json.load(resp)
             if remote != local:
-                failures.append('Live metadata differs from Git catalog')
+                failures.append('Live catalog differs from the local catalog')
             else:
                 print('Live catalog: exact match')
         except Exception as exc:

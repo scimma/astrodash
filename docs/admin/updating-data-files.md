@@ -19,7 +19,7 @@ missing or have changed.
 |----------|---------------|------------|-------------|
 | Pre-trained models | `init/data/pre_trained_models/` | `/mnt/astrodash-data/pre_trained_models/` | PyTorch models for the DASH, 1D CNN, and latent classifiers, plus the retired Transformer's weights (kept so results it produced still render) |
 | Spectra | `init/data/spectra/` | `/mnt/astrodash-data/spectra/` | JSON spectrum example files |
-| Explorer | `init/data/explorer/` | `/mnt/astrodash-data/explorer/` | Spectral twins embeddings, PCA, and UMAP data; the DAEP twins bundles under `daep/`, `daep_observer_frame/` and `daep_multi_object/`, and the literature-phase catalog under `phase_literature/` (see [Publishing a DAEP spectral twins bundle](#publishing-a-daep-spectral-twins-bundle)) |
+| Explorer | `init/data/explorer/` | `/mnt/astrodash-data/explorer/` | Spectral twins embeddings, PCA, and UMAP data; the DAEP twins bundles under `daep/`, `daep_observer_frame/` and `daep_multi_object/`, and the literature-phase catalog under `daep_literature/` (see [Publishing a DAEP spectral twins bundle](#publishing-a-daep-spectral-twins-bundle)) |
 | User models | `init/data/user_models/` | `/mnt/astrodash-data/user_models/` | User-uploaded trained models |
 | Network lookup | `init/data/geoip/` | `/mnt/astrodash-data/geoip/` | DB-IP Lite country and ASN files (`dbip-country-lite.mmdb`, `dbip-asn-lite.mmdb`) that turn a consenting visitor's address into a country and a network owner for usage metrics (see [Usage Metrics](usage-metrics.md)) |
 
@@ -390,15 +390,37 @@ in the selector as "(data missing)".
 
 The explorer's literature-phase column comes from `literature_phases.json`, a
 JSON object keyed by normalized object name and observation time, each value
-`[phase_days, source_url, citation, doi]`. It is shared by all datasets and is
-optional: without it the column reads N/A. Publish it with a gzip copy beside
-it, which browsers that accept gzip receive instead:
+the reviewed six fields
+`[phase_days, source_url, citation, doi, peak_mjd, peak_band]`. It is shared
+by all datasets and is optional: without it every phase cell reads N/A.
+
+Edit it with the catalog tool in `app/twins_pipeline/`, inside the app
+container. It never guesses phases or rewrites fields you did not change, and
+it writes the edited catalog to a separate file for review:
 
 ```bash
-gzip -9 -n -k literature_phases.json
-mc cp literature_phases.json literature_phases.json.gz \
-  js-blast/astrodash/init/data/explorer/phase_literature/
+python -m twins_pipeline validate --catalog literature_phases.json
+python -m twins_pipeline export-csv --catalog literature_phases.json \
+  --output /tmp/twins_literature_review.csv
+# edit value_json for the rows to change, keeping all six positions
+python -m twins_pipeline update --catalog literature_phases.json \
+  --csv /tmp/twins_literature_review.csv --output literature_phases.updated.json
+diff <(python -m json.tool literature_phases.json) \
+  <(python -m json.tool literature_phases.updated.json)
 ```
+
+Publish the reviewed file with a gzip copy beside it, which browsers that
+accept gzip receive instead:
+
+```bash
+cp literature_phases.updated.json literature_phases.json
+gzip -9 -n -k -f literature_phases.json
+mc cp literature_phases.json literature_phases.json.gz \
+  js-blast/astrodash/init/data/explorer/daep_literature/
+```
+
+After a release, `python -m twins_pipeline check-live --url <site>/astrodash/twins-data/literature/literature_phases.json`
+compares the served catalog with a local copy.
 
 The catalog is installed like any other data file, so an update also follows
 the manifest-plus-image path from [Step 2](#step-2-regenerate-the-manifest).

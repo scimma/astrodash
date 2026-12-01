@@ -6,8 +6,6 @@ import os
 import tempfile
 from pathlib import Path
 
-DEFAULT_CATALOG = Path('app/astrodash/data/phase_literature/literature_phases.json')
-
 
 def check_catalog(data):
     if not isinstance(data, dict) or not data:

@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from twins_pipeline.catalog import check_catalog, load, update_from_csv, export_csv
+from twins_pipeline.paths import default_catalog
 
 
 class CatalogTest(unittest.TestCase):
@@ -46,6 +47,17 @@ class CatalogTest(unittest.TestCase):
             w.writerow(['snother|2020-01-01', '[0, null, null, null, null, null]'])
         with self.assertRaises(ValueError):
             update_from_csv(self.source, csvpath, self.root / 'updated.json')
+
+    def test_export_then_update_with_no_edits_reproduces_the_catalog(self):
+        exported = self.root / 'export.csv'
+        export_csv(self.source, exported)
+        output = self.root / 'updated.json'
+        update_from_csv(self.source, exported, output)
+        self.assertEqual(load(output), self.original)
+
+    def test_default_catalog_is_the_installed_data_volume_file(self):
+        self.assertEqual(default_catalog().name, 'literature_phases.json')
+        self.assertIn('daep_literature', str(default_catalog()))
 
     def test_export_roundtrip(self):
         output = self.root / 'export.csv'

@@ -4,11 +4,13 @@ import sys
 from pathlib import Path
 from urllib.request import urlopen
 
-from .catalog import DEFAULT_CATALOG, check_catalog, export_csv, load, update_from_csv
+from .catalog import check_catalog, export_csv, load, update_from_csv
+from .paths import CATALOG_URL_PATH, default_catalog
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Git-based reviewed metadata management for AstroDASH (no S3 writes)')
+    DEFAULT_CATALOG = default_catalog()
+    parser = argparse.ArgumentParser(description='Reviewed literature-catalog management for AstroDASH (no S3 writes)')
     sub = parser.add_subparsers(dest='command', required=True)
     p = sub.add_parser('validate')
     p.add_argument('--catalog', type=Path, default=DEFAULT_CATALOG)
@@ -22,7 +24,7 @@ def main():
     p.add_argument('--allow-new', action='store_true')
     p = sub.add_parser('check-live')
     p.add_argument('--catalog', type=Path, default=DEFAULT_CATALOG)
-    p.add_argument('--url', default='http://localhost:4000/astrodash/twins/reviewed-literature.json')
+    p.add_argument('--url', default='http://localhost:4000' + CATALOG_URL_PATH)
     args = parser.parse_args()
     try:
         if args.command == 'validate':
