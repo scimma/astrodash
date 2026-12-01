@@ -16,6 +16,7 @@ handling an erasure request, and the upkeep recording needs.
 | `classification` | Each successful classification on the classify page, each classified spectrum of a batch, and each success on the REST `process` and `batch-process` routes | The model, by-name or upload, every submitted parameter, the object name as submitted and the designation WISeREP resolved, the uploaded file's name (never its contents) |
 | `twins_search` | Each FIND TWINS search | The designation of a by-name classification, or a flag for an uploaded spectrum |
 | `twins_selection` | Each object a visitor selects in the public explorer | The dataset and the object's name |
+| `twins_upload` | Each completed search of the public explorer with uploaded spectra | The dataset, the number of spectra uploaded and the number matched; never file names or contents |
 
 Every event is tagged with its environment (`dev` or `prod`), its surface (`ui`
 or `api`) and whether it is identified. An event from a browser whose visitor

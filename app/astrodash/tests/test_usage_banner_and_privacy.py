@@ -120,6 +120,7 @@ class PrivacyPageTests(BannerAndPrivacyTestCase):
             consent.VISITOR_COOKIE,
             "IP Geolocation by DB-IP",
             "never stored, logged or sent anywhere else",
+            "how many spectra you uploaded and how many were matched",
         ):
             with self.subTest(text=text):
                 self.assertIn(text, body)

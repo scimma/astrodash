@@ -2286,6 +2286,9 @@ def _twins_upload_match(request, limits):
     except (ValueError, KeyError, RuntimeError, ImportError, FileNotFoundError) as exc:
         return JsonResponse({"error": str(exc)[:600]}, status=422)
     matched = sum(r["status"] == "matched" for r in rows)
+    usage_events.record_twins_upload(
+        request, request.POST.get("dataset", "rest_frame"), len(rows), matched
+    )
     return JsonResponse({"results": rows, "matched": matched})
 
 

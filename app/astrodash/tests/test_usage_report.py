@@ -55,6 +55,21 @@ def sel(obj, visitor=None, owner="Example University", country="US", env=PROD):
     return row
 
 
+def upload(spectra, visitor=None, owner="Example University", country="US"):
+    row = {
+        "environment": PROD,
+        "event": "twins_upload",
+        "surface": "ui",
+        "identified": "yes" if visitor else "no",
+        "dataset": "observer_frame",
+        "spectra": spectra,
+        "matched": spectra,
+    }
+    if visitor:
+        row.update(visitor=visitor, country=country, network_owner=owner)
+    return row
+
+
 def search(designation=None, visitor=None, owner="Example University", country="US"):
     row = {
         "environment": PROD,
@@ -97,6 +112,14 @@ class FigureTests(SimpleTestCase):
         figures = compute_figures([search(visitor="v1")], PROD)
         self.assertEqual(figures.twins_researchers, 1)
         self.assertEqual(figures.unique_supernovae_explored, 0)
+
+    def test_explorer_uploads_make_a_twins_user_and_count_searches(self):
+        rows = [upload(3, "v1"), upload(2), sel("SN 1998bw", "v2")]
+        figures = compute_figures(rows, PROD)
+        self.assertEqual(figures.twins_researchers, 2)
+        self.assertEqual(figures.unique_supernovae_explored, 1)
+        self.assertEqual(figures.upload_searches, 2)
+        self.assertEqual(figures.upload_spectra, 5)
 
     def test_one_designation_classified_five_times(self):
         figures = compute_figures([cls()] * 5, PROD)
@@ -243,6 +266,16 @@ class CommandTests(SimpleTestCase):
         self.assertIn("1 uploaded spectra", out)
         self.assertIn("1 unique supernovae", out)
         self.assertIn("Example University", out)
+
+    def test_prints_explorer_upload_searches(self):
+        out = self.run_command(
+            FakeClient([upload(3, "v1"), upload(4)]),
+            "--start",
+            "2026-01-01",
+            "--end",
+            "2027-01-01",
+        )
+        self.assertIn("2 times, with 7 uploaded spectra", out)
 
     def test_queries_prod_for_the_period_by_default(self):
         client = FakeClient([])
