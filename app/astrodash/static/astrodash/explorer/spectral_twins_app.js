@@ -1529,6 +1529,22 @@ function initUploadedSpectra() {
   }
   let uploadRun=0;
   let uploadController=null;
+  // The server runs one upload request per browser at a time and answers 409
+  // while an earlier one, even one this page aborted, is still finishing.
+  // Wait and retry for a while instead of failing, unless a newer selection
+  // or run has replaced this request.
+  async function postAwaitingTurn(url, body, isCurrent, signal) {
+    const started=Date.now();
+    let delay=500;
+    for(;;) {
+      const resp=await fetch(url,{method:'POST',body,credentials:'same-origin',signal});
+      if(resp.status!==409||!isCurrent()||Date.now()-started>60000)return resp;
+      status.textContent='Waiting for your previous upload to finish…';
+      await new Promise(resolve=>setTimeout(resolve,delay));
+      delay=Math.min(delay*2,5000);
+      if(!isCurrent())return resp;
+    }
+  }
   async function readPreview() {
     const own=++generation;
     // Ignore outdated upload results.
@@ -1545,7 +1561,7 @@ function initUploadedSpectra() {
     status.textContent='Reading spectrum metadata…';
     const fd=new FormData(form);
     try {
-      const resp=await fetch(window.ASTRODASH_TWINS_ENDPOINTS.preflight,{method:'POST',body:fd,credentials:'same-origin'});
+      const resp=await postAwaitingTurn(window.ASTRODASH_TWINS_ENDPOINTS.preflight,fd,()=>own===generation);
       const body=await resp.json();
       if(!resp.ok)throw new Error(body.error||'Could not read uploads');
       if(own!==generation)return;
@@ -1572,7 +1588,7 @@ function initUploadedSpectra() {
     payload.set('dataset',$('modelMode').value);
     payload.set('metadata_overrides',JSON.stringify(overrides));
     try {
-      const reply=await fetch(form.action,{method:'POST',body:payload,credentials:'same-origin',signal:controller.signal});
+      const reply=await postAwaitingTurn(form.action,payload,()=>currentRun===uploadRun,controller.signal);
       const body=await reply.json();
       if(!reply.ok)throw new Error(body.error||'Matching failed');
       if(currentRun!==uploadRun)return;
