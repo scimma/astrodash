@@ -2,13 +2,17 @@
 
 from pathlib import Path
 
-# The explorer serves the catalog from the data volume under the twins bundle
-# prefix; see astrodash/middleware.py.
-CATALOG_URL_PATH = "/astrodash/twins-data/literature/literature_phases.json"
+from astrodash.infrastructure.explorer.daep_bundle import (
+    LITERATURE_FILENAME,
+    LITERATURE_URL_SUFFIX,
+)
+from astrodash.middleware import TWINS_BUNDLE_URL_PREFIX
+
+CATALOG_URL_PATH = TWINS_BUNDLE_URL_PREFIX + LITERATURE_URL_SUFFIX + LITERATURE_FILENAME
 
 
 def default_catalog() -> Path:
     """Return the installed catalog's path from the application settings."""
     from astrodash.config.settings import get_settings
 
-    return Path(get_settings().daep_twins_literature_dir) / "literature_phases.json"
+    return Path(get_settings().daep_twins_literature_dir) / LITERATURE_FILENAME

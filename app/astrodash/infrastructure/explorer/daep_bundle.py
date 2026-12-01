@@ -77,6 +77,14 @@ class TwinsDataset:
         """
         return Path(getattr(settings, self.dir_setting))
 
+    def server_directory(self, settings: Any) -> Path:
+        """Return the directory of this dataset's server-only reference latents."""
+        return Path(getattr(settings, self.server_dir_setting))
+
+    def encoder_path(self, settings: Any) -> Path:
+        """Return the encoder checkpoint that embeds uploads for this dataset."""
+        return Path(getattr(settings, self.encoder_setting))
+
 
 # The rest-frame dataset is the original bundle and keeps the bare prefix, so
 # its URLs and cache keys are unchanged.
@@ -107,6 +115,7 @@ TWINS_DATASETS = (
     ),
 )
 DEFAULT_TWINS_DATASET = TWINS_DATASETS[0]
+TWINS_DATASETS_BY_ID = {dataset.id: dataset for dataset in TWINS_DATASETS}
 
 # Scalars the explorer reads from the metadata.
 REQUIRED_SCALAR_KEYS = (

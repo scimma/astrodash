@@ -6,17 +6,11 @@ from astrodash.upload_preflight import _parse_ascii, _parse_fits, inspect_spectr
 from astrodash.twins_upload_limits import UploadLimits, read_uploads
 from astrodash.daep_upload_metadata import detect, _units, suggested_wavelength_unit
 from astrodash.daep_inference import DatasetUnavailable, matcher_for
-from astrodash.infrastructure.explorer.daep_bundle import TWINS_DATASETS
-
-DATASET_IDS = tuple(d.id for d in TWINS_DATASETS)
-
-def file_rows(files, limits=None):
-    """Yield individual files and ZIP members within the request's upload limits."""
-    return read_uploads(files, limits or UploadLimits.from_settings())
+from astrodash.infrastructure.explorer.daep_bundle import TWINS_DATASETS_BY_ID as DATASETS
 
 def preview(files, limits=None):
     rows=[]
-    for idx,(name,raw) in enumerate(file_rows(files, limits)):
+    for idx,(name,raw) in enumerate(read_uploads(files, limits or UploadLimits.from_settings())):
         check=inspect_spectrum(name,raw)
         row={'index':idx, 'filename':name, 'status':check.status, 'reason':check.reason,
              'n_samples':check.n_samples,'wavelength_min':check.wavelength_min,'wavelength_max':check.wavelength_max}
@@ -39,7 +33,7 @@ def _values(filename,raw,mode,metadata,override):
     check=inspect_spectrum(filename,raw)
     if check.status!='parsed': raise ValueError(check.reason)
     found = detect(filename, raw)
-    if mode not in DATASET_IDS:
+    if mode not in DATASETS:
         raise ValueError('Unsupported DAEP mode')
     # Multi-object training uses the rest-frame wavelength convention.
     frame = 'observer' if mode == 'observer_frame' else 'rest'
@@ -60,9 +54,9 @@ def _values(filename,raw,mode,metadata,override):
     return found,w,v,mask,None,'not_applied'
 
 def run_uploads(files,*,mode,overrides=None,limits=None):
-    if mode not in DATASET_IDS: raise ValueError('Unknown DAEP model')
+    if mode not in DATASETS: raise ValueError('Unknown DAEP model')
     overrides=overrides or {}
-    items=list(file_rows(files, limits))
+    items=list(read_uploads(files, limits or UploadLimits.from_settings()))
     output=[]; model=None; model_error=None
     for idx,(filename,raw) in enumerate(items):
         row={'index':idx,'filename':filename,'status':'rejected'}

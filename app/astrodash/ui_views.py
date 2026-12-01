@@ -2271,13 +2271,14 @@ def _twins_upload_match(request, limits):
     files, refused = _uploaded_files(request)
     if refused:
         return refused
+    dataset = request.POST.get("dataset", daep_bundle.DEFAULT_TWINS_DATASET.id)
     try:
         overrides = json.loads(request.POST.get("metadata_overrides", "{}"))
         if not isinstance(overrides, dict) or len(overrides) > 250:
             raise ValueError("Invalid per-file metadata")
         rows = run_uploads(
             files,
-            mode=request.POST.get("dataset", "rest_frame"),
+            mode=dataset,
             overrides=overrides,
             limits=limits,
         )
@@ -2286,9 +2287,7 @@ def _twins_upload_match(request, limits):
     except (ValueError, KeyError, RuntimeError, ImportError, FileNotFoundError) as exc:
         return JsonResponse({"error": str(exc)[:600]}, status=422)
     matched = sum(r["status"] == "matched" for r in rows)
-    usage_events.record_twins_upload(
-        request, request.POST.get("dataset", "rest_frame"), len(rows), matched
-    )
+    usage_events.record_twins_upload(request, dataset, len(rows), matched)
     return JsonResponse({"results": rows, "matched": matched})
 
 

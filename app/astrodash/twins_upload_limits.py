@@ -27,14 +27,12 @@ from django.core.files.uploadedfile import InMemoryUploadedFile
 from django.core.files.uploadhandler import FileUploadHandler, StopUpload
 
 from astrodash.config.settings import get_settings
+from astrodash.upload_preflight import SUPPORTED
 
 logger = logging.getLogger(__name__)
 
 READ_CHUNK_BYTES = 64 * 1024
-SPECTRUM_SUFFIXES = {".txt", ".dat", ".flm", ".csv", ".fits", ".fit", ".fts"}
 
-# Set on the request when the upload handler stops parsing; the view answers
-# with 413 and this message.
 REFUSAL_ATTRIBUTE = "twins_upload_refusal"
 
 
@@ -78,6 +76,10 @@ def _megabytes(n: int) -> str:
     return f"{n / (1024 * 1024):g} MB"
 
 
+def _request_too_large(limits: UploadLimits) -> str:
+    return f"Uploads are limited to {_megabytes(limits.max_request_bytes)} per request"
+
+
 def declared_length_refusal(request: Any, limits: UploadLimits) -> str | None:
     """Return a refusal message when the declared body length is over the limit.
 
@@ -93,9 +95,7 @@ def declared_length_refusal(request: Any, limits: UploadLimits) -> str | None:
     except ValueError:
         return "The upload request has an invalid length"
     if length > limits.max_request_bytes:
-        return (
-            f"Uploads are limited to {_megabytes(limits.max_request_bytes)} per request"
-        )
+        return _request_too_large(limits)
     return None
 
 
@@ -127,9 +127,7 @@ class CappedMemoryUploadHandler(FileUploadHandler):
     def receive_data_chunk(self, raw_data: bytes, start: int) -> None:
         self.received += len(raw_data)
         if self.received > self.limits.max_request_bytes:
-            self._refuse(
-                f"Uploads are limited to {_megabytes(self.limits.max_request_bytes)} per request"
-            )
+            self._refuse(_request_too_large(self.limits))
         self.buffer.write(raw_data)
         return None
 
@@ -238,7 +236,7 @@ def read_uploads(
                 suffix = PurePosixPath(info.filename).suffix.lower()
                 if _unsafe(info):
                     yield info.filename, b""
-                elif suffix in SPECTRUM_SUFFIXES:
+                elif suffix in SUPPORTED:
                     yield info.filename, _read_member(
                         archive, info, budget, limits.max_file_bytes
                     )

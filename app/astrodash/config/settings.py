@@ -139,9 +139,8 @@ class Settings(BaseSettings):
     daep_twins_literature_dir: str = Field(
         "/mnt/astrodash-data/explorer/daep_literature"
     )
-    # Uploaded-spectrum twins search: each dataset's encoder and its server-only
-    # reference latents (written by prepare_twins_bundle). The rest-frame
-    # encoder is the published latent encoder its bundle was built from.
+    # Uploaded-spectrum twins search. The rest-frame encoder is the published
+    # latent encoder its bundle was built from.
     daep_twins_encoder_path: str = Field(
         "/mnt/astrodash-data/pre_trained_models/latent/z/encoder.pt"
     )
@@ -158,16 +157,13 @@ class Settings(BaseSettings):
     daep_twins_multi_object_server_dir: str = Field(
         "/mnt/astrodash-data/explorer/daep_multi_object_server"
     )
-    # Uploaded-spectrum twins search runs inference in a web worker, so each
-    # request is bounded; see astrodash/twins_upload_limits.py.
     twins_upload_max_request_bytes: int = Field(64 * 1024 * 1024)
     twins_upload_max_files: int = Field(30)
     twins_upload_max_file_bytes: int = Field(40 * 1024 * 1024)
     twins_upload_max_zip_members: int = Field(250)
     twins_upload_max_decompressed_bytes: int = Field(128 * 1024 * 1024)
-    # At most this many uploads run at once across the site; the chart sets it
-    # to one fewer than the gunicorn worker count, so a worker stays free for
-    # pages. Lock entries expire a little after the worker request timeout.
+    # The chart sets this to one fewer than the gunicorn worker count, so a
+    # worker stays free for pages.
     twins_upload_max_concurrent: int = Field(1)
     twins_upload_lock_seconds: int = Field(330)
 

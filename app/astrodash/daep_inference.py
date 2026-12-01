@@ -81,11 +81,11 @@ class DaepEncoder:
             raise ValueError(f"Fewer than {MIN_VALID_BINS} valid bins")
         if not np.isfinite(flux).all():
             raise ValueError("Flux must be finite everywhere, including masked bins")
+        ignore = ~valid
         batch = {
             "flux": torch.from_numpy(flux[None]),
             "wavelength": torch.from_numpy(wave[None]),
-            # The model's mask marks bins to ignore.
-            "mask": torch.from_numpy((~valid)[None]),
+            "mask": torch.from_numpy(ignore[None]),
             "phase": torch.tensor([float("nan")], dtype=torch.float32),
         }
         with self._lock, torch.inference_mode():
@@ -231,14 +231,14 @@ def matcher_for(dataset_id: str) -> DatasetMatcher:
     Raises:
         DatasetUnavailable: If the dataset is unknown or its files cannot be used.
     """
-    dataset = next((d for d in daep_bundle.TWINS_DATASETS if d.id == dataset_id), None)
+    dataset = daep_bundle.TWINS_DATASETS_BY_ID.get(dataset_id)
     if dataset is None:
         raise DatasetUnavailable(f"Unknown DAEP dataset: {dataset_id}")
     settings = get_settings()
     paths = (
-        getattr(settings, dataset.encoder_setting),
-        getattr(settings, dataset.server_dir_setting),
-        getattr(settings, dataset.dir_setting),
+        str(dataset.encoder_path(settings)),
+        str(dataset.server_directory(settings)),
+        str(dataset.directory(settings)),
     )
     with _load_lock:
         return _load_matcher(*paths)
