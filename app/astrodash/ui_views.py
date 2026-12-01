@@ -2266,6 +2266,7 @@ def _twins_upload_preflight(request, limits):
 
 def _twins_upload_match(request, limits):
     """Run per-file DAEP inference without persisting uploaded data."""
+    from astrodash.daep_inference import DatasetUnavailable
     from astrodash.daep_upload_runtime import run_uploads
 
     files, refused = _uploaded_files(request)
@@ -2284,6 +2285,11 @@ def _twins_upload_match(request, limits):
         )
     except UploadRefused as exc:
         return _upload_too_large(str(exc))
+    except DatasetUnavailable:
+        return JsonResponse(
+            {"error": "Searching this dataset with your own spectra is not available right now"},
+            status=503,
+        )
     except (ValueError, KeyError, RuntimeError, ImportError, FileNotFoundError) as exc:
         return JsonResponse({"error": str(exc)[:600]}, status=422)
     matched = sum(r["status"] == "matched" for r in rows)

@@ -9,16 +9,12 @@ import csv
 import io
 import os
 from dataclasses import dataclass, asdict
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
-import zipfile
 
 import numpy as np
 
 SUPPORTED = {'.txt', '.dat', '.flm', '.csv', '.fits', '.fit', '.fts'}
-MAX_FILE_BYTES = 40 * 1024 * 1024
-MAX_TOTAL_BYTES = 256 * 1024 * 1024
-MAX_MEMBERS = 250
 
 
 @dataclass
@@ -73,12 +69,45 @@ def _is_number(v: str) -> bool:
         return False
 
 
+def check_fits_decoded_size(hdul) -> None:
+    """Refuse a FITS file whose decoded data would exceed the per-file limit.
+
+    A FITS header declares the size of its data, and a tile-compressed image
+    can declare far more than the file holds, so the declared sizes are
+    checked before any HDU's data is read.
+
+    Args:
+        hdul: The opened HDU list; no ``.data`` has been accessed.
+
+    Raises:
+        ValueError: For a tile-compressed image, or when the declared data of
+            all HDUs together is over the per-file upload limit.
+    """
+    from astropy.io import fits
+    from astrodash.config.settings import get_settings
+
+    limit = get_settings().twins_upload_max_file_bytes
+    total = 0
+    for hdu in hdul:
+        if isinstance(hdu, fits.CompImageHDU):
+            raise ValueError('FITS_COMPRESSED_IMAGE_UNSUPPORTED: tile-compressed images are not accepted')
+        header = hdu.header
+        axes = [int(header.get(f'NAXIS{i}', 0)) for i in range(1, int(header.get('NAXIS', 0)) + 1)]
+        elements = int(np.prod(axes, dtype=np.int64)) if axes else 0
+        groups = int(header.get('GCOUNT', 1))
+        extra = int(header.get('PCOUNT', 0))
+        total += abs(int(header.get('BITPIX', 8))) // 8 * groups * (extra + elements)
+        if total > limit:
+            raise ValueError('FITS_DECODED_TOO_LARGE: the declared data exceeds the per-file upload limit')
+
+
 def _parse_fits(raw: bytes) -> tuple[np.ndarray, np.ndarray]:
     try:
         from astropy.io import fits
     except ImportError as exc:
         raise RuntimeError('FITS_READER_UNAVAILABLE: install astropy') from exc
     with fits.open(io.BytesIO(raw), memmap=False) as hdul:
+        check_fits_decoded_size(hdul)
         for hdu in hdul:
             data = hdu.data
             if data is None:
@@ -111,7 +140,9 @@ def inspect_spectrum(filename: str, raw: bytes) -> PreflightResult:
     if ext not in SUPPORTED:
         result.reason = 'UNSUPPORTED_EXTENSION'
         return result
-    if len(raw) > MAX_FILE_BYTES:
+    from astrodash.config.settings import get_settings
+
+    if len(raw) > get_settings().twins_upload_max_file_bytes:
         result.reason = 'FILE_TOO_LARGE'
         return result
     if not raw:
@@ -142,46 +173,3 @@ def inspect_spectrum(filename: str, raw: bytes) -> PreflightResult:
     except Exception as exc:
         result.reason = str(exc)[:400]
     return result
-
-
-def inspect_upload(filename: str, raw: bytes) -> list[PreflightResult]:
-    """Read single upload or ZIP; reject traversal, nested zips, encrypted and oversized members."""
-    if Path(filename).suffix.lower() != '.zip':
-        return [inspect_spectrum(filename, raw)]
-    results: list[PreflightResult] = []
-    try:
-        with zipfile.ZipFile(io.BytesIO(raw)) as z:
-            members = [m for m in z.infolist() if not m.is_dir()]
-            if len(members) > MAX_MEMBERS:
-                return [PreflightResult(filename, 'rejected', 'TOO_MANY_ZIP_MEMBERS')]
-            if sum(m.file_size for m in members) > MAX_TOTAL_BYTES:
-                return [PreflightResult(filename, 'rejected', 'ZIP_UNCOMPRESSED_SIZE_LIMIT')]
-            for info in members:
-                name = info.filename
-                path = PurePosixPath(name)
-                if (path.is_absolute() or '..' in path.parts or '\\' in name or info.flag_bits & 1):
-                    results.append(PreflightResult(name, 'rejected', 'UNSAFE_OR_ENCRYPTED_ZIP_ENTRY'))
-                    continue
-                if path.name.startswith('.') or any(p.startswith('__MACOSX') for p in path.parts):
-                    continue
-                if path.suffix.lower() == '.zip':
-                    results.append(PreflightResult(name, 'rejected', 'NESTED_ZIP_NOT_SUPPORTED'))
-                    continue
-                if path.suffix.lower() not in SUPPORTED:
-                    results.append(PreflightResult(name, 'rejected', 'UNSUPPORTED_EXTENSION'))
-                    continue
-                if info.file_size > MAX_FILE_BYTES:
-                    results.append(PreflightResult(name, 'rejected', 'FILE_TOO_LARGE'))
-                    continue
-                try:
-                    results.append(inspect_spectrum(name, z.read(info)))
-                except Exception as exc:
-                    results.append(PreflightResult(name, 'rejected', f'ZIP_READ_FAILED: {exc}'))
-    except (zipfile.BadZipFile, OSError) as exc:
-        return [PreflightResult(filename, 'rejected', f'INVALID_ZIP: {exc}')]
-    return results or [PreflightResult(filename, 'rejected', 'ZIP_HAS_NO_FILES')]
-
-
-def inspect_many(files: list[tuple[str, bytes]]) -> list[dict[str, Any]]:
-    """Multiple independent uploads; a bad member never rejects good neighbors."""
-    return [record.json() for name, payload in files for record in inspect_upload(name, payload)]

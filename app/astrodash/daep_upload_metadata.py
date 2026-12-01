@@ -10,6 +10,7 @@ import io
 import re
 from pathlib import Path
 import numpy as np
+from astrodash.upload_preflight import check_fits_decoded_size
 
 FITS_EXT = {'.fits', '.fit', '.fts'}
 
@@ -86,6 +87,7 @@ def detect(name, raw):
     if ext in FITS_EXT:
         from astropy.io import fits
         with fits.open(io.BytesIO(raw), memmap=False) as hdul:
+            check_fits_decoded_size(hdul)
             for hdu in hdul:
                 h = hdu.header
                 for key in ('REDSHIFT','ZHELIO','Z','RESTFRAM','RESTFRAME','DEREDSH','DEREDSHIFT','SPECSYS','WAVEFRAM','WAVFRAME','VACUUM','AIRORVAC','WAVEUNIT','CUNIT1','BUNIT','MWCORR','DEREDDEN','RA','DEC','OBJRA','OBJDEC','OBJECT','EXTCORR'):

@@ -162,6 +162,7 @@ class Settings(BaseSettings):
     twins_upload_max_file_bytes: int = Field(40 * 1024 * 1024)
     twins_upload_max_zip_members: int = Field(250)
     twins_upload_max_decompressed_bytes: int = Field(128 * 1024 * 1024)
+    twins_upload_max_spectra: int = Field(250)
     # The chart sets this to one fewer than the gunicorn worker count, so a
     # worker stays free for pages.
     twins_upload_max_concurrent: int = Field(1)

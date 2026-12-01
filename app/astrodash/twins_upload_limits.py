@@ -18,6 +18,7 @@ import hashlib
 import io
 import logging
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Iterator
@@ -49,6 +50,8 @@ class UploadLimits:
         max_files: Most files in one request.
         max_file_bytes: Largest single spectrum, uploaded or inside a ZIP.
         max_members: Most entries in one ZIP.
+        max_spectra: Most spectra in one request, counting every file and
+            every ZIP member.
         max_decompressed_bytes: Most bytes read across every file and ZIP
             member in the request, after decompression.
     """
@@ -58,6 +61,7 @@ class UploadLimits:
     max_file_bytes: int
     max_members: int
     max_decompressed_bytes: int
+    max_spectra: int = 250
 
     @classmethod
     def from_settings(cls) -> "UploadLimits":
@@ -69,6 +73,7 @@ class UploadLimits:
             max_file_bytes=settings.twins_upload_max_file_bytes,
             max_members=settings.twins_upload_max_zip_members,
             max_decompressed_bytes=settings.twins_upload_max_decompressed_bytes,
+            max_spectra=settings.twins_upload_max_spectra,
         )
 
 
@@ -211,10 +216,24 @@ def read_uploads(
         ``(name, bytes)`` for each spectrum.
 
     Raises:
-        UploadRefused: When the request's decompressed bytes or a ZIP's entry
-            count pass their limits.
+        UploadRefused: When the request's decompressed bytes, its number of
+            spectra, or a ZIP's entry count pass their limits.
     """
     budget = _Budget(limits.max_decompressed_bytes)
+    spectra = 0
+    for name, data in _read_files(files, limits, budget):
+        spectra += 1
+        if spectra > limits.max_spectra:
+            raise UploadRefused(
+                f"An upload may hold at most {limits.max_spectra} spectra, "
+                "counting the files inside ZIPs"
+            )
+        yield name, data
+
+
+def _read_files(
+    files: Iterable[tuple[str, Any]], limits: UploadLimits, budget: _Budget
+) -> Iterator[tuple[str, bytes]]:
     for name, handle in files:
         raw = handle.read() if hasattr(handle, "read") else handle
         if Path(name).suffix.lower() != ".zip":
@@ -223,7 +242,7 @@ def read_uploads(
             continue
         try:
             archive = zipfile.ZipFile(io.BytesIO(raw))
-        except zipfile.BadZipFile:
+        except (zipfile.BadZipFile, OSError, ValueError):
             yield name, b""
             continue
         with archive:
@@ -237,9 +256,23 @@ def read_uploads(
                 if _unsafe(info):
                     yield info.filename, b""
                 elif suffix in SUPPORTED:
-                    yield info.filename, _read_member(
-                        archive, info, budget, limits.max_file_bytes
-                    )
+                    try:
+                        data = _read_member(
+                            archive, info, budget, limits.max_file_bytes
+                        )
+                    except UploadRefused:
+                        raise
+                    except (
+                        zipfile.BadZipFile,
+                        zlib.error,
+                        OSError,
+                        EOFError,
+                        NotImplementedError,
+                    ):
+                        # A damaged member is rejected on its own; the rest of
+                        # the ZIP is still read.
+                        data = b""
+                    yield info.filename, data
 
 
 BROWSER_KEY_PREFIX = "twins-upload:browser:"

@@ -30,6 +30,7 @@ from astrodash.daep_inference import (
     load_encoder,
     matcher_for,
 )
+from astrodash.daep_upload_metadata import detect
 from astrodash.infrastructure.explorer import daep_bundle
 from astrodash.infrastructure.ml.classifiers.daep.build import build_daep
 from astrodash.twins_upload_limits import (
@@ -40,6 +41,7 @@ from astrodash.twins_upload_limits import (
     browser_lock_key,
     read_uploads,
 )
+from astrodash.upload_preflight import check_fits_decoded_size, inspect_spectrum
 
 TOKENS, DIM = 16, 64
 TINY_CFG = {
@@ -343,7 +345,7 @@ class DecompressedBudgetTests(SimpleTestCase):
             )
         self.assertEqual(response.status_code, 413)
         self.assertIn("after unzipping", response.json()["error"])
-        matcher.assert_not_called()
+        matcher.return_value.encode.assert_not_called()
 
     def test_unsafe_nested_and_oversized_members_are_handled_per_member(self):
         limits = UploadLimits(
@@ -466,3 +468,132 @@ class UploadGateTests(SimpleTestCase):
         ), self.assertLogs("astrodash.twins_upload_limits", level="WARNING"):
             response = self.post(client, token)
         self.assertEqual(response.status_code, 200)
+
+
+def fits_bytes(hdu) -> bytes:
+    """Serialize one extension HDU behind an empty primary HDU."""
+    from astropy.io import fits
+
+    buffer = io.BytesIO()
+    fits.HDUList([fits.PrimaryHDU(), hdu]).writeto(buffer)
+    return buffer.getvalue()
+
+
+class FitsDecodedSizeTests(SimpleTestCase):
+    def test_a_tile_compressed_image_is_refused_without_decoding(self):
+        from astropy.io import fits
+
+        raw = fits_bytes(
+            fits.CompImageHDU(
+                np.zeros((2000, 5000), dtype=np.float64), compression_type="GZIP_1"
+            )
+        )
+        self.assertLess(len(raw), 2_000_000)
+        result = inspect_spectrum("bomb.fits", raw)
+        self.assertEqual(result.status, "rejected")
+        self.assertIn("FITS_", result.reason)
+        with self.assertRaises(ValueError):
+            detect("bomb.fits", raw)
+
+    def test_an_hdu_declaring_more_than_the_file_limit_is_refused(self):
+        from astropy.io import fits
+
+        raw = fits_bytes(fits.ImageHDU(np.zeros(3000, dtype=np.float64)))
+        with fits.open(io.BytesIO(raw), memmap=False) as hdul, mock.patch.dict(
+            os.environ, {"ASTRODASH_TWINS_UPLOAD_MAX_FILE_BYTES": "10000"}
+        ):
+            with self.assertRaises(ValueError) as caught:
+                check_fits_decoded_size(hdul)
+        self.assertIn("FITS_DECODED_TOO_LARGE", str(caught.exception))
+
+    def test_a_small_spectrum_table_still_parses(self):
+        from astropy.io import fits
+
+        wave = np.linspace(4000, 8000, 50)
+        table = fits.BinTableHDU.from_columns(
+            [
+                fits.Column(name="wavelength", format="D", array=wave),
+                fits.Column(name="flux", format="D", array=np.ones(50)),
+            ]
+        )
+        result = inspect_spectrum("ok.fits", fits_bytes(table))
+        self.assertEqual(result.status, "parsed", result.reason)
+
+
+class TotalSpectraTests(SimpleTestCase):
+    def test_spectra_spread_over_several_zips_are_capped_per_request(self):
+        limits = UploadLimits(10**7, 5, 10**6, 250, 10**7, max_spectra=4)
+        zips = [
+            (f"z{i}.zip", zip_of({f"s{i}-{j}.txt": spectrum_text() for j in range(3)}))
+            for i in range(2)
+        ]
+        with self.assertRaises(UploadRefused) as caught:
+            list(read_uploads(zips, limits))
+        self.assertIn("at most 4 spectra", str(caught.exception))
+
+    def test_a_request_at_the_cap_is_read(self):
+        limits = UploadLimits(10**7, 5, 10**6, 250, 10**7, max_spectra=3)
+        rows = list(
+            read_uploads(
+                [("z.zip", zip_of({f"s{j}.txt": spectrum_text() for j in range(3)}))],
+                limits,
+            )
+        )
+        self.assertEqual(len(rows), 3)
+
+
+class CorruptMemberTests(SimpleTestCase):
+    def test_a_damaged_member_is_rejected_alone(self):
+        good = spectrum_text()
+        data = bytearray(zip_of({"bad.txt": spectrum_text(pad=4000), "good.txt": good}))
+        # Corrupt the first member's compressed bytes, after its local header.
+        start = data.find(b"bad.txt") + len("bad.txt") + 20
+        for i in range(start, start + 40):
+            data[i] ^= 0xFF
+        limits = UploadLimits(10**7, 5, 10**6, 10, 10**7)
+        rows = dict(read_uploads([("damaged.zip", bytes(data))], limits))
+        self.assertEqual(rows["bad.txt"], b"")
+        self.assertEqual(rows["good.txt"], good)
+
+
+def realistic_spectrum() -> bytes:
+    """A smooth two-column ASCII spectrum covering the training range."""
+    wave = np.arange(3300.0, 9700.0, 2.5)
+    flux = 1.0 + 0.2 * np.sin(wave / 300.0)
+    return "\n".join(f"{w:.1f} {f:.5f}" for w, f in zip(wave, flux)).encode()
+
+
+class RunUploadsTests(SimpleTestCase):
+    """The upload pipeline end to end: parse, preprocess, encode and rank."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.data = DatasetFixture(Path(tmp.name))
+        patcher = mock.patch.dict(os.environ, self.data.env)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_spectrum_is_matched_and_a_bad_file_is_rejected(self):
+        from astrodash.daep_upload_runtime import run_uploads
+
+        rows = run_uploads(
+            [("sn.txt", realistic_spectrum()), ("notes.dat", b"not a spectrum")],
+            mode="rest_frame",
+        )
+        matched, rejected = rows
+        self.assertEqual(matched["status"], "matched", matched.get("reason"))
+        self.assertEqual(len(matched["twins"]), 3)
+        self.assertEqual(len(matched["flux"]), 1320)
+        self.assertEqual(len(matched["mask"]), 1320)
+        self.assertEqual(rejected["status"], "rejected")
+        self.assertTrue(rejected["reason"])
+
+    def test_an_unavailable_dataset_fails_the_whole_request(self):
+        from astrodash.daep_upload_runtime import run_uploads
+
+        (self.data.base("observer_frame") / "encoder.pt").unlink()
+        with self.assertRaises(DatasetUnavailable), self.assertLogs(
+            "astrodash.daep_upload_runtime", level="WARNING"
+        ):
+            run_uploads([("sn.txt", realistic_spectrum())], mode="observer_frame")

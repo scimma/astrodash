@@ -9,6 +9,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
+from astrodash.daep_inference import DatasetUnavailable
 from astrodash.infrastructure.explorer import daep_bundle
 from astrodash.tests.gate_fixtures import classify_post
 from astrodash.tests.test_spectral_twins_page import TwinsPageTestCase
@@ -221,4 +222,22 @@ class UploadSearchEventTests(ConsentTestCase):
         with recording_on() as writer:
             response = self.upload(side_effect=RuntimeError("model failed"))
         self.assertEqual(response.status_code, 422)
+        self.assertEqual(writer.events(), [])
+
+
+@override_settings(CACHES=LOCMEM_CACHE)
+class UnavailableDatasetEventTests(ConsentTestCase):
+    def test_an_unavailable_dataset_answers_503_and_records_nothing(self):
+        files = [SimpleUploadedFile("s.txt", b"4000 1\n4010 1\n")]
+        with recording_on() as writer, patch(
+            "astrodash.daep_upload_runtime.matcher_for",
+            side_effect=DatasetUnavailable("encoder missing at /mnt/x"),
+        ):
+            response = self.client.post(
+                reverse("astrodash:twins_upload_match"),
+                {"spectra": files, "dataset": "observer_frame"},
+                **PROXY_SAW,
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("/mnt/", response.json()["error"])
         self.assertEqual(writer.events(), [])

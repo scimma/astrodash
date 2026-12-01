@@ -1,5 +1,6 @@
 """Transient uploaded-spectrum inference against validated DAEP reference bundles."""
 from __future__ import annotations
+import logging
 from pathlib import Path
 import numpy as np
 from astrodash.upload_preflight import _parse_ascii, _parse_fits, inspect_spectrum
@@ -7,6 +8,8 @@ from astrodash.twins_upload_limits import UploadLimits, read_uploads
 from astrodash.daep_upload_metadata import detect, _units, suggested_wavelength_unit
 from astrodash.daep_inference import DatasetUnavailable, matcher_for
 from astrodash.infrastructure.explorer.daep_bundle import TWINS_DATASETS_BY_ID as DATASETS
+
+logger = logging.getLogger(__name__)
 
 def preview(files, limits=None):
     rows=[]
@@ -56,16 +59,17 @@ def _values(filename,raw,mode,metadata,override):
 def run_uploads(files,*,mode,overrides=None,limits=None):
     if mode not in DATASETS: raise ValueError('Unknown DAEP model')
     overrides=overrides or {}
+    try:
+        model=matcher_for(mode)
+    except DatasetUnavailable as exc:
+        logger.warning('Uploaded-spectrum search unavailable for %s: %s', mode, exc)
+        raise
     items=list(read_uploads(files, limits or UploadLimits.from_settings()))
-    output=[]; model=None; model_error=None
+    output=[]
     for idx,(filename,raw) in enumerate(items):
         row={'index':idx,'filename':filename,'status':'rejected'}
         try:
             found,w,values,mask,ebv,mw_source=_values(filename,raw,mode,None,overrides.get(str(idx)))
-            if model is None and model_error is None:
-                try: model=matcher_for(mode)
-                except DatasetUnavailable as exc: model_error=str(exc)
-            if model_error: raise RuntimeError('DAEP model unavailable: '+model_error)
             z=model.encode(w,values,mask)
             twins=model.twins(z,k=50)
             row.update(status='matched',reason='',object_name=found['object_name'],
