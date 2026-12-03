@@ -1,15 +1,20 @@
 """FIND TWINS searches and explorer selections are recorded as usage events."""
 
 import json
+import os
 import re
 from unittest.mock import MagicMock, patch
 
-from django.test import Client, TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
+from astrodash.daep_inference import DatasetUnavailable
 from astrodash.infrastructure.explorer import daep_bundle
 from astrodash.tests.gate_fixtures import classify_post
 from astrodash.tests.test_spectral_twins_page import TwinsPageTestCase
+from astrodash.tests.test_twins_upload import LOCMEM_CACHE
+from astrodash.tests.test_usage_consent import PROXY_SAW, ConsentTestCase
 from astrodash.tests.test_usage_classification_events import (
     ClassifyEventTestCase,
     by_name_spectrum,
@@ -158,3 +163,81 @@ class ExplorerConfigTests(TwinsPageTestCase):
         self.assertEqual(config["datasetId"], DATASET)
         self.assertTrue(config["csrfToken"])
         self.assertIn("csrftoken", response.cookies)
+
+
+@override_settings(CACHES=LOCMEM_CACHE)
+class UploadSearchEventTests(ConsentTestCase):
+    """An uploaded-spectrum twins search records counts, never file names."""
+
+    ROWS = [{"status": "matched"}, {"status": "matched"}, {"status": "rejected"}]
+
+    def upload(
+        self, url_name="twins_upload_match", rows=None, side_effect=None, env=None
+    ):
+        files = [
+            SimpleUploadedFile(f"secret-object-{i}.txt", b"4000 1\n4010 1\n")
+            for i in range(3)
+        ]
+        run = patch(
+            "astrodash.daep_upload_runtime.run_uploads",
+            return_value=rows if rows is not None else self.ROWS,
+            side_effect=side_effect,
+        )
+        preview = patch("astrodash.daep_upload_runtime.preview", return_value=[])
+        with run, preview, patch.dict(os.environ, env or {}):
+            return self.client.post(
+                reverse("astrodash:" + url_name),
+                {"spectra": files, "dataset": "observer_frame"},
+                **PROXY_SAW,
+            )
+
+    def test_a_consenting_visitors_upload_search_is_one_event_with_counts(self):
+        self.choose("accept")
+        with recording_on() as writer:
+            response = self.upload()
+        self.assertEqual(response.status_code, 200)
+        [(tags, fields)] = writer.events()
+        self.assertEqual(tags["event"], "twins_upload")
+        self.assertEqual(tags["surface"], "ui")
+        self.assertIn("visitor", tags)
+        self.assertEqual(fields["dataset"], "observer_frame")
+        self.assertEqual(fields["spectra"], 3)
+        self.assertEqual(fields["matched"], 2)
+        self.assertNotIn("filename", fields)
+        self.assertNotIn("secret-object", json.dumps(fields))
+
+    def test_a_preview_records_nothing(self):
+        with recording_on() as writer:
+            response = self.upload(url_name="twins_upload_preflight")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(writer.events(), [])
+
+    def test_a_refused_upload_records_nothing(self):
+        with recording_on() as writer:
+            response = self.upload(env={"ASTRODASH_TWINS_UPLOAD_MAX_FILES": "2"})
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(writer.events(), [])
+
+    def test_a_failed_upload_records_nothing(self):
+        with recording_on() as writer:
+            response = self.upload(side_effect=RuntimeError("model failed"))
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(writer.events(), [])
+
+
+@override_settings(CACHES=LOCMEM_CACHE)
+class UnavailableDatasetEventTests(ConsentTestCase):
+    def test_an_unavailable_dataset_answers_503_and_records_nothing(self):
+        files = [SimpleUploadedFile("s.txt", b"4000 1\n4010 1\n")]
+        with recording_on() as writer, patch(
+            "astrodash.daep_upload_runtime.matcher_for",
+            side_effect=DatasetUnavailable("encoder missing at /mnt/x"),
+        ):
+            response = self.client.post(
+                reverse("astrodash:twins_upload_match"),
+                {"spectra": files, "dataset": "observer_frame"},
+                **PROXY_SAW,
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("/mnt/", response.json()["error"])
+        self.assertEqual(writer.events(), [])

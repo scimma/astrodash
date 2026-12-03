@@ -8,6 +8,8 @@ requests>=2.31.0
 # transitively today; declared so the scraper cannot break silently.
 beautifulsoup4>=4.12.0
 scipy==1.15.3
+# Flux-conserving resampling of uploaded spectra, as in training preprocessing
+specutils==2.5.0
 sqlalchemy>=2.0.0
 coverage==7.9.0
 crispy-bootstrap4==2025.6

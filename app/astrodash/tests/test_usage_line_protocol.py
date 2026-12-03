@@ -61,6 +61,11 @@ class FieldTypeTests(SimpleTestCase):
         fields = line.split(" ")[1]
         self.assertEqual(fields, 'batch=true,count=3i,model_type="dash",redshift=0.25')
 
+    def test_upload_counts_encode_as_integers(self):
+        line = encode(spectra=3, matched=2, dataset="observer_frame")
+        self.assertIn("matched=2i", line)
+        self.assertIn("spectra=3i", line)
+
     def test_integer_and_float_for_one_numeric_field_both_encode_as_float(self):
         self.assertIn("smoothing=0.0 ", encode(smoothing=0))
         self.assertIn("smoothing=0.5 ", encode(smoothing=0.5))

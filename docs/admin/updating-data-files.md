@@ -376,29 +376,77 @@ setting and URL prefix:
 
 | Dataset (`?dataset=`) | S3 path | Setting (`ASTRODASH_` env var) | Served under |
 |-----------------------|---------|--------------------------------|--------------|
-| Rest-Frame DAEP (`rest_frame`, the default) | `init/data/explorer/daep/` | `DAEP_TWINS_BUNDLE_DIR` | `/astrodash/twins-data/` |
-| Observer-Frame DAEP (`observer_frame`) | `init/data/explorer/daep_observer_frame/` | `DAEP_TWINS_OBSERVER_FRAME_DIR` | `/astrodash/twins-data/observer_frame/` |
-| Multi-Object DAEP (`multi_object_rest`) | `init/data/explorer/daep_multi_object/` | `DAEP_TWINS_MULTI_OBJECT_DIR` | `/astrodash/twins-data/multi_object_rest/` |
+| Rest-Frame (`rest_frame`, the default) | `init/data/explorer/daep/` | `DAEP_TWINS_BUNDLE_DIR` | `/astrodash/twins-data/` |
+| Observer-Frame (`observer_frame`) | `init/data/explorer/daep_observer_frame/` | `DAEP_TWINS_OBSERVER_FRAME_DIR` | `/astrodash/twins-data/observer_frame/` |
+| Multi-Object (`multi_object_rest`) | `init/data/explorer/daep_multi_object/` | `DAEP_TWINS_MULTI_OBJECT_DIR` | `/astrodash/twins-data/multi_object_rest/` |
 
-Only the rest-frame dataset needs `daep_server/`: server-side twin search uses
-the rest-frame latents. For the other two, upload only the browser-facing
-directory the command writes, and leave out `--encoder` when no encoder
-checkpoint came with the delivery. A dataset whose files are missing is shown
-in the selector as "(data missing)".
+The labels shown in the selector are "Rest-Frame", "Observer-Frame" and
+"Multi-Object". A dataset whose files are missing is shown in the selector as
+"(data missing)".
+
+### Uploaded-spectrum search: encoders and server latents
+
+Visitors can upload their own spectra and search any dataset for their twins.
+That needs, per dataset, the encoder checkpoint that produced the bundle's
+latents and the bundle's server directory:
+
+| Dataset | Encoder (S3 path under `init/data/`; setting) | Server directory (S3 path; setting) |
+|---------|-----------------------------------------------|-------------------------------------|
+| `rest_frame` | `pre_trained_models/latent/z/encoder.pt`; `DAEP_TWINS_ENCODER_PATH` | `explorer/daep_server/`; `DAEP_TWINS_SERVER_DIR` |
+| `observer_frame` | `pre_trained_models/daep_twins/observer_frame/encoder.pt`; `DAEP_TWINS_OBSERVER_FRAME_ENCODER_PATH` | `explorer/daep_observer_frame_server/`; `DAEP_TWINS_OBSERVER_FRAME_SERVER_DIR` |
+| `multi_object_rest` | `pre_trained_models/daep_twins/multi_object_rest/encoder.pt`; `DAEP_TWINS_MULTI_OBJECT_ENCODER_PATH` | `explorer/daep_multi_object_server/`; `DAEP_TWINS_MULTI_OBJECT_SERVER_DIR` |
+
+The encoder is the run's `best_ckpt.pt`, renamed. It is loaded weights-only,
+so a checkpoint that needs full unpickling is refused; check a new one with
+`torch.load(path, map_location="cpu", weights_only=True)` before uploading.
+
+Build a server directory against the bundle the explorer already serves, so
+its rows line up with the public bundle: copy that bundle's `data_meta.json`
+and `data_spectra.bin` from the bucket into a source directory, add the run's
+`latent_raw_z_best.npz`, and run `prepare_twins_bundle --encoder <encoder>`
+on it. The `bundle_id` in the new `bundle.json` must equal the deployed
+descriptor's; if it differs, or the twin-distance check fails, the latents do
+not belong to that bundle and must not be published. Upload only the
+`daep_server/` output, to the server path above. A dataset whose encoder or
+server directory is missing, or whose server latents came from a different
+bundle, answers uploads with an error while the rest of the explorer keeps
+working.
 
 ### The literature-phase catalog
 
 The explorer's literature-phase column comes from `literature_phases.json`, a
 JSON object keyed by normalized object name and observation time, each value
-`[phase_days, source_url, citation, doi]`. It is shared by all datasets and is
-optional: without it the column reads N/A. Publish it with a gzip copy beside
-it, which browsers that accept gzip receive instead:
+the reviewed six fields
+`[phase_days, source_url, citation, doi, peak_mjd, peak_band]`. It is shared
+by all datasets and is optional: without it every phase cell reads N/A.
+
+Edit it with the catalog tool in `app/twins_pipeline/`, inside the app
+container. It never guesses phases or rewrites fields you did not change, and
+it writes the edited catalog to a separate file for review:
 
 ```bash
-gzip -9 -n -k literature_phases.json
+python -m twins_pipeline validate --catalog literature_phases.json
+python -m twins_pipeline export-csv --catalog literature_phases.json \
+  --output /tmp/twins_literature_review.csv
+# edit value_json for the rows to change, keeping all six positions
+python -m twins_pipeline update --catalog literature_phases.json \
+  --csv /tmp/twins_literature_review.csv --output literature_phases.updated.json
+diff <(python -m json.tool literature_phases.json) \
+  <(python -m json.tool literature_phases.updated.json)
+```
+
+Publish the reviewed file with a gzip copy beside it, which browsers that
+accept gzip receive instead:
+
+```bash
+cp literature_phases.updated.json literature_phases.json
+gzip -9 -n -k -f literature_phases.json
 mc cp literature_phases.json literature_phases.json.gz \
   js-blast/astrodash/init/data/explorer/daep_literature/
 ```
+
+After a release, `python -m twins_pipeline check-live --url <site>/astrodash/twins-data/literature/literature_phases.json`
+compares the served catalog with a local copy.
 
 The catalog is installed like any other data file, so an update also follows
 the manifest-plus-image path from [Step 2](#step-2-regenerate-the-manifest).

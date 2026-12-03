@@ -48,6 +48,8 @@ FIELD_TYPES = {
     # Twins
     "dataset": str,
     "uploaded": bool,
+    "spectra": int,
+    "matched": int,
     # Identity, on identified events only
     "country": str,
     "network_owner": str,

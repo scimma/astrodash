@@ -63,7 +63,7 @@ class SpectralTwinsPageTests(TwinsPageTestCase):
         self._install_descriptor()
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Spectral Twins (DAEP)")
+        self.assertContains(response, "Spectral Twins")
 
     def test_page_points_at_the_served_bundle_with_its_cache_key(self):
         self._install_descriptor()
@@ -145,8 +145,8 @@ class SpectralTwinsDatasetTests(TwinsPageTestCase):
         (self.observer_dir / "data_spectra.bin").unlink()
         response = self.client.get(self.url)
         self.assertContains(response, '"bundleId": "rest"')
-        self.assertContains(response, "Observer-Frame DAEP (data missing)")
-        self.assertNotContains(response, "Multi-Object DAEP (data missing)")
+        self.assertContains(response, "Observer-Frame (data missing)")
+        self.assertNotContains(response, "Multi-Object (data missing)")
 
     def test_requesting_an_uninstalled_dataset_renders_the_missing_state(self):
         self._install_descriptor(bundle_id="rest")
@@ -176,6 +176,10 @@ class SpectralTwinsDatasetTests(TwinsPageTestCase):
         (self.literature_dir / daep_bundle.LITERATURE_FILENAME).write_text("{}")
         response = self.client.get(self.url)
         self.assertContains(response, f'"literatureUrl": "{catalog_url}"')
+
+    def test_reviewed_literature_route_is_gone(self):
+        response = self.client.get("/astrodash/twins/reviewed-literature.json")
+        self.assertEqual(response.status_code, 404)
 
     def test_page_html_stays_small_and_leaves_the_catalog_out(self):
         self._install_all()
