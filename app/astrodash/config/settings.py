@@ -157,11 +157,17 @@ class Settings(BaseSettings):
     daep_twins_multi_object_server_dir: str = Field(
         "/mnt/astrodash-data/explorer/daep_multi_object_server"
     )
-    twins_upload_max_request_bytes: int = Field(64 * 1024 * 1024)
+    # Parsing an uploaded spectrum briefly takes about nine times its text
+    # size in memory, so the byte limits bound each upload's peak memory as
+    # well as its work. Measured with three workers holding every model in a
+    # 1 CPU, 2560Mi container: two uploads at these limits running at once
+    # peaked at 2.1 GiB and finished in 25 s. A typical spectrum is ~50 KB,
+    # so 250 of them fit well inside the 32 MB budget.
+    twins_upload_max_request_bytes: int = Field(32 * 1024 * 1024)
     twins_upload_max_files: int = Field(30)
-    twins_upload_max_file_bytes: int = Field(40 * 1024 * 1024)
+    twins_upload_max_file_bytes: int = Field(16 * 1024 * 1024)
     twins_upload_max_zip_members: int = Field(250)
-    twins_upload_max_decompressed_bytes: int = Field(128 * 1024 * 1024)
+    twins_upload_max_decompressed_bytes: int = Field(32 * 1024 * 1024)
     twins_upload_max_spectra: int = Field(250)
     # The chart sets this to one fewer than the gunicorn worker count, so a
     # worker stays free for pages.

@@ -618,3 +618,14 @@ class GateCacheFailureTests(SimpleTestCase):
         ):
             self.assertIsNone(gate.enter())
         self.assertIsNone(cache.get(browser_lock_key(token)))
+
+
+class DefaultLimitsTests(SimpleTestCase):
+    def test_default_limits_are_the_measured_sizing(self):
+        limits = UploadLimits.from_settings()
+        self.assertEqual(limits.max_request_bytes, 32 * 1024 * 1024)
+        self.assertEqual(limits.max_decompressed_bytes, 32 * 1024 * 1024)
+        self.assertEqual(limits.max_file_bytes, 16 * 1024 * 1024)
+        self.assertEqual(limits.max_spectra, 250)
+        # 250 typical ~50 KB spectra must fit inside the request budget.
+        self.assertLess(250 * 50 * 1024, limits.max_decompressed_bytes)
