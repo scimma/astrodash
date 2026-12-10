@@ -1,7 +1,7 @@
 ---
 title: "AstroDash tag-driven release and deploy flow (build tag -> gitops image.tag -> ArgoCD)"
 date: 2026-08-10
-last_updated: 2026-12-01
+last_updated: 2026-12-10
 category: workflow-issues
 module: Release / CI-CD / GitOps deploy
 problem_type: workflow_issue
@@ -12,7 +12,7 @@ applies_when:
   - "A code change is merged upstream and needs to reach DEV or PROD"
   - "Deciding which tag name and which gitops values file to touch for a rollout"
   - "Opening or merging a gitops merge request and judging when the change is live"
-tags: [release, deploy, argocd, gitops, docker-tag, ci-cd, versioning, merge-request]
+tags: [release, deploy, argocd, gitops, docker-tag, ci-cd, versioning, merge-request, init-data, data-manifest]
 ---
 
 # AstroDash tag-driven release and deploy flow (build tag -> gitops image.tag -> ArgoCD)
@@ -44,7 +44,7 @@ fires only on tags matching two patterns (its `on.push.tags` list):
 
 Tag-shape convention: **DEV tags are lightweight** (with one exception,
 `dev7-v1.2.0`), and **release tags `v1.0.0` through `v1.2.0` are annotated**
-with message `"vX.Y.Z SCiMMA Astrodash"`. `v1.3.0` was pushed lightweight. The
+with message `"vX.Y.Z SCiMMA Astrodash"`. `v1.3.0` and `v1.4.0` were pushed lightweight. The
 build workflow fires on either kind, so the shape is convention only; prefer an
 annotated release tag.
 
@@ -73,18 +73,49 @@ gitops project runs no pipeline, so an MR shows no checks: put the `helm
 template` render diff for the affected environment in the MR description
 instead, so the reviewer can see exactly what will change in the cluster.
 
-**Merged is not deployed.** ArgoCD polls `main` and synced within about two
-minutes of each merge in the 2026-12-01 PROD rollout (!12 merged 14:08 UTC, new
-pod started 14:10; !13 merged 14:23, synced about 14:25, pod ready 14:26). Until
-the footer shows the new tag, report the change as merged, not live.
+**Merged is not deployed.** ArgoCD polls `main`; the PROD instance's
+`argocd-cm` sets `timeout.reconciliation: 120s` with up to `60s` of jitter.
+Observed delays from merge to sync run from about two minutes (2026-12-01: !12
+merged 14:08 UTC, new pod started 14:10) to over four (2026-12-10, the `v1.4.0`
+PROD bump !16: merged 16:51:59, sync started 16:56:16, pod Ready 16:57:27). Wait about
+five minutes before suspecting a problem. Until the footer shows the new tag,
+report the change as merged, not live.
+
+**"Synced" right after a merge can describe the previous commit.** In the
+`v1.4.0` rollout the Application showed `Synced`/`Healthy` 40 seconds after the
+merge, with the old pod still running, because ArgoCD had last reconciled five
+seconds *before* the merge. Compare the synced revision with the merge commit
+instead of reading the status column:
+
+```bash
+kubectl -n argocd get application astrodash -o jsonpath='{.status.sync.revision}'
+# must equal the gitops merge commit SHA before Synced means anything
+```
 
 **Expect a short outage on every rollout.** The web Deployment uses the
 `Recreate` strategy (`apps/astrodash/templates/deployment-app.yaml` in the gitops repo), because
 the data volume cannot attach to two pods at once. The old pod stops before the
 new one starts, and the new pod's `init-data` container downloads any data
-files the release added to the manifest before the web container starts. A
-release that adds data therefore has a longer outage: `v1.3.0` added about
-1.2 GB.
+files the release added or changed in the manifest before the web container
+starts. A release that adds data therefore has a longer outage: `v1.3.0` added
+about 1.2 GB; `v1.4.0` added or changed about 415 MB and was down for about a minute.
+
+**A release's new data is never copied onto the volume by hand.** Data reaches
+a cluster only through the bucket and the manifest baked into the image
+(`app/entrypoints/astrodash-data.json`, written by `initialize_data.py
+manifest`; procedure in `docs/admin/updating-data-files.md`). A handoff note
+listing "new files" and free space on PROD's volume is about headroom, not a
+copy step; the `v1.4.0` rollout briefly planned a hand copy from such a note.
+To confirm before the PROD MR that `init-data` will find everything, diff the
+manifest between the old and new tags, then check each added or changed object
+anonymously at its pinned version:
+
+```bash
+git show v1.4.0:app/entrypoints/astrodash-data.json > new.json
+# for each new or changed entry: path, version_id, etag, size
+curl -sI "https://js2.jetstream-cloud.org:8001/astrodash/init/data/<path>?versionId=<version_id>"
+# expect 200, an ETag equal to the manifest's etag (ignoring the quotes), Content-Length equal to its size
+```
 
 **End-to-end order (DEV shown; PROD is identical with the `v<X.Y.Z>` tag and
 `values-prod.yaml`):**
@@ -95,7 +126,8 @@ release that adds data therefore has a longer outage: `v1.3.0` added about
    (`gh run watch <id> --repo scimma/astrodash`)
 3. Gitops feature branch: `values-dev.yaml` `tag:` -> `dev5-v1.1.0`, commit,
    push to the fork, open the MR with the render diff
-4. Maintainer merges; ArgoCD syncs within minutes
+4. Maintainer merges; ArgoCD syncs within about five minutes (check the synced
+   revision, not just the status)
 5. Verify the rollout (below)
 
 **Verify via the footer, not `/healthz`.** `settings.APP_VERSION` resolves from
@@ -169,3 +201,4 @@ git push upstream v1.3.0                                   # builds :v1.3.0 and 
 - `docs/solutions/workflow-issues/push-rejected-workflow-scope-stale-fork.md` (fork-push gotcha in the same tag/push workflow)
 - `docs/plans/2026-11-20-0725-feat-usage-metrics-influxdb-plan.md` (the rollout that exercised the merge-request flow end to end)
 - Companion gitops repo: `../astrodash-k8s-gitops` (Helm chart, per-env values, ArgoCD apps)
+- `docs/admin/updating-data-files.md` (uploading data to the bucket and regenerating the manifest that `init-data` follows)
