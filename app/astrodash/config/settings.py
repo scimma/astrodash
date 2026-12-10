@@ -139,6 +139,40 @@ class Settings(BaseSettings):
     daep_twins_literature_dir: str = Field(
         "/mnt/astrodash-data/explorer/daep_literature"
     )
+    # Uploaded-spectrum twins search. The rest-frame encoder is the published
+    # latent encoder its bundle was built from.
+    daep_twins_encoder_path: str = Field(
+        "/mnt/astrodash-data/pre_trained_models/latent/z/encoder.pt"
+    )
+    daep_twins_server_dir: str = Field("/mnt/astrodash-data/explorer/daep_server")
+    daep_twins_observer_frame_encoder_path: str = Field(
+        "/mnt/astrodash-data/pre_trained_models/daep_twins/observer_frame/encoder.pt"
+    )
+    daep_twins_observer_frame_server_dir: str = Field(
+        "/mnt/astrodash-data/explorer/daep_observer_frame_server"
+    )
+    daep_twins_multi_object_encoder_path: str = Field(
+        "/mnt/astrodash-data/pre_trained_models/daep_twins/multi_object_rest/encoder.pt"
+    )
+    daep_twins_multi_object_server_dir: str = Field(
+        "/mnt/astrodash-data/explorer/daep_multi_object_server"
+    )
+    # Parsing an uploaded spectrum briefly takes about nine times its text
+    # size in memory, so the byte limits bound each upload's peak memory as
+    # well as its work. Measured with three workers holding every model in a
+    # 1 CPU, 2560Mi container: two uploads at these limits running at once
+    # peaked at 2.1 GiB and finished in 25 s. A typical spectrum is ~50 KB,
+    # so 250 of them fit well inside the 32 MB budget.
+    twins_upload_max_request_bytes: int = Field(32 * 1024 * 1024)
+    twins_upload_max_files: int = Field(30)
+    twins_upload_max_file_bytes: int = Field(16 * 1024 * 1024)
+    twins_upload_max_zip_members: int = Field(250)
+    twins_upload_max_decompressed_bytes: int = Field(32 * 1024 * 1024)
+    twins_upload_max_spectra: int = Field(250)
+    # The chart sets this to one fewer than the gunicorn worker count, so a
+    # worker stays free for pages.
+    twins_upload_max_concurrent: int = Field(1)
+    twins_upload_lock_seconds: int = Field(330)
 
     # Template and Line List Paths (External data directory)
     # Resolved in model_validator when default path is missing (e.g. dev without /mnt/astrodash-data)

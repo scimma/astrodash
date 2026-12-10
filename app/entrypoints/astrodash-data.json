@@ -25,15 +25,15 @@
   },
   {
     "path": "explorer/daep_literature/literature_phases.json",
-    "version_id": "QwFoMi0I5O9E7AYYCUJllL1I4r1vYZh",
-    "etag": "3544d413f0bc85fa5c95337523a1e8da",
-    "size": 1339176
+    "version_id": "h74WQIt9WsisMjWtbb9O7e9qEJaZIUx",
+    "etag": "261fa2f0aa9eab718534a04131a208b7",
+    "size": 2053497
   },
   {
     "path": "explorer/daep_literature/literature_phases.json.gz",
-    "version_id": "wdqmLUMJCtaBw4Q5nSTCrGmAr-Xj09e",
-    "etag": "bed05178bfc354a21098e489bc97fe1b",
-    "size": 59994
+    "version_id": "Q1xU49j5QgqQ24dkmrszWr6hOSnDKjB",
+    "etag": "f9a426660da438b8429de0e5ef18151e",
+    "size": 90922
   },
   {
     "path": "explorer/daep_multi_object/bundle.json",
@@ -60,6 +60,18 @@
     "size": 256394160
   },
   {
+    "path": "explorer/daep_multi_object_server/reference_index.npz",
+    "version_id": "BD5vEAegK.KlSrITmmk3Kb22AUcylzw",
+    "etag": "cb8e5caac5cbd653e04bc70746b7ae81",
+    "size": 10533260
+  },
+  {
+    "path": "explorer/daep_multi_object_server/reference_latents.npy",
+    "version_id": "e0nDVFXNEc6OLhkGt-AWZTQxceJ4i2R",
+    "etag": "f035db1d450fb576f6e7408e9d37023a-11",
+    "size": 176799872
+  },
+  {
     "path": "explorer/daep_observer_frame/bundle.json",
     "version_id": "BStJWUE.fcQkwGGeJtkk76Y9Liwl4f5",
     "etag": "c03fa86f12a2b57237644315fe5ce060",
@@ -82,6 +94,18 @@
     "version_id": ".BYZyLxghAzOJ-8DrnjzVrBVQhR53HF",
     "etag": "4ddd7c9f9e94e557ba12ac92d7c87715-14",
     "size": 232657920
+  },
+  {
+    "path": "explorer/daep_observer_frame_server/reference_index.npz",
+    "version_id": "QGWWhS9-55y2-D1MF4Xzgaae3D7Z-Ot",
+    "etag": "59191e2850e46df234ab0d4ec79fcbd7",
+    "size": 9558236
+  },
+  {
+    "path": "explorer/daep_observer_frame_server/reference_latents.npy",
+    "version_id": "8DZeoU86z1nKKiRsHmzYP21iBqTNKt4",
+    "etag": "305cb74348bd529e44b8888c31cd88d0-10",
+    "size": 160432256
   },
   {
     "path": "explorer/daep_server/reference_index.npz",
@@ -166,6 +190,18 @@
     "version_id": "ixhCGuax5aWSG3GV5XFXpvUdWBM9x2W",
     "etag": "8e7a54449d56007b8c8150a6d9c9d1e0",
     "size": 898
+  },
+  {
+    "path": "pre_trained_models/daep_twins/multi_object_rest/encoder.pt",
+    "version_id": "VvW2xPmzHYYm-ozfKqCFqBuCbKooH03",
+    "etag": "4a8722e040a13747a9c2d6f43f32732d-2",
+    "size": 27572683
+  },
+  {
+    "path": "pre_trained_models/daep_twins/observer_frame/encoder.pt",
+    "version_id": "HHuqiXsfgRy6tawoz.j0nbBJlAgoWxd",
+    "etag": "ca535d5bab226cb5f1e1d919d630f758-2",
+    "size": 27564491
   },
   {
     "path": "pre_trained_models/dash/agnosticZ/model_info.txt",

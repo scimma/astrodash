@@ -152,6 +152,11 @@ class Command(BaseCommand):
             f"supernovae."
         )
         write(
+            f"They also searched for the twins of their own spectra "
+            f"{figures.upload_searches} times, with {figures.upload_spectra} "
+            f"uploaded spectra."
+        )
+        write(
             f"\n{figures.identified_share:g} % of events carry an identity; "
             "researcher, institution and country figures count only those.\n"
         )

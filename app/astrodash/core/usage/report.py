@@ -27,12 +27,13 @@ from astrodash.core.usage.events import (
     EVENT_CLASSIFICATION,
     EVENT_TWINS_SEARCH,
     EVENT_TWINS_SELECTION,
+    EVENT_TWINS_UPLOAD,
     SOURCE_BY_NAME,
     SOURCE_UPLOAD,
 )
 from astrodash.infrastructure.wiserep.selection import normalize_designation
 
-_TWINS_EVENTS = (EVENT_TWINS_SELECTION, EVENT_TWINS_SEARCH)
+_TWINS_EVENTS = (EVENT_TWINS_SELECTION, EVENT_TWINS_SEARCH, EVENT_TWINS_UPLOAD)
 
 
 @dataclass
@@ -48,11 +49,14 @@ class Figures:
         by_name_supernovae: Distinct objects classified by name.
         uploaded_spectra: Classifications of an uploaded spectrum.
         twins_researchers: Distinct consenting browsers that used the
-            explorer: at least one selection or FIND TWINS search.
+            explorer: at least one selection, FIND TWINS search or search with
+            uploaded spectra.
         twins_countries: Distinct countries of those browsers.
         twins_owners: Network owner to distinct twins-using visitors.
         unique_supernovae_explored: Distinct objects named by selections and
             by-name searches, all consent states.
+        upload_searches: Explorer searches with uploaded spectra.
+        upload_spectra: Spectra those searches held.
         identified_share: Percentage of all events that carry an identity.
         events_per_visitor: Visitor ID to its number of events, so that a
             burst from one ID stands out.
@@ -69,6 +73,8 @@ class Figures:
     twins_countries: int = 0
     twins_owners: Dict[str, int] = field(default_factory=dict)
     unique_supernovae_explored: int = 0
+    upload_searches: int = 0
+    upload_spectra: int = 0
     identified_share: float = 0.0
     events_per_visitor: Dict[str, int] = field(default_factory=dict)
 
@@ -116,6 +122,7 @@ def compute_figures(rows: Iterable[Mapping[str, Any]], environment: str) -> Figu
         if row.get("source") == SOURCE_BY_NAME
     }
     explored = {_object_key(row.get("designation")) for row in twins}
+    uploads = [row for row in rows if row.get("event") == EVENT_TWINS_UPLOAD]
 
     return Figures(
         classifications=len(classified),
@@ -138,6 +145,8 @@ def compute_figures(rows: Iterable[Mapping[str, Any]], environment: str) -> Figu
         ),
         twins_owners=_owners(identified_twins),
         unique_supernovae_explored=len(explored - {""}),
+        upload_searches=len(uploads),
+        upload_spectra=sum(int(row.get("spectra") or 0) for row in uploads),
         identified_share=_percent(len(identified), len(rows)),
         events_per_visitor=dict(
             sorted(Counter(row["visitor"] for row in identified).items())

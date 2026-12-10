@@ -39,6 +39,7 @@ logger = logging.getLogger(USAGE_LOGGER_NAME)
 EVENT_CLASSIFICATION = "classification"
 EVENT_TWINS_SELECTION = "twins_selection"
 EVENT_TWINS_SEARCH = "twins_search"
+EVENT_TWINS_UPLOAD = "twins_upload"
 
 SURFACE_UI = "ui"
 SURFACE_API = "api"
@@ -296,6 +297,25 @@ def record_twins_search(request: Any, designation: Optional[str]) -> None:
     """
     fields = {"designation": designation} if designation else {"uploaded": True}
     record(request, EVENT_TWINS_SEARCH, SURFACE_UI, fields)
+
+
+def record_twins_upload(request: Any, dataset: str, spectra: int, matched: int) -> None:
+    """Record one completed search of the explorer with uploaded spectra.
+
+    Only counts are recorded: never the uploaded files' names or contents.
+
+    Args:
+        request: The upload request.
+        dataset: The explorer dataset the spectra were matched in.
+        spectra: How many spectra the upload held.
+        matched: How many of them were matched.
+    """
+    record(
+        request,
+        EVENT_TWINS_UPLOAD,
+        SURFACE_UI,
+        {"dataset": dataset, "spectra": int(spectra), "matched": int(matched)},
+    )
 
 
 def record_twins_selection(request: Any, dataset: str, designation: str) -> None:
