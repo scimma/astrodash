@@ -16,6 +16,7 @@ database-backed and anything driving the prompt or the scope through the test
 client hits the sessions table.
 """
 
+import ast
 import os
 import re
 from dataclasses import replace
@@ -26,7 +27,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from django.contrib.auth import get_user_model
 from django.contrib.messages import get_messages
 from django.core.management import CommandError, call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from astrodash.core import gate_config, model_access
@@ -43,6 +44,36 @@ from astrodash.tests.gate_fixtures import (
     promote_stand_in_default,
     redeem_scope,
 )
+
+
+def _committed_secret_key_default() -> str:
+    """Return the ``SECRET_KEY`` default committed in the settings module.
+
+    Returns:
+        The fallback literal of ``os.environ.get("SECRET_KEY", ...)`` in
+        ``astrodash_project/settings.py``, read from source so that a
+        ``SECRET_KEY`` set in the environment cannot replace it.
+
+    Raises:
+        AssertionError: If the settings module no longer has that assignment.
+    """
+    import astrodash_project.settings as project_settings
+
+    with open(project_settings.__file__, encoding="utf-8") as handle:
+        tree = ast.parse(handle.read())
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Name) and target.id == "SECRET_KEY"
+                for target in node.targets
+            )
+            and isinstance(node.value, ast.Call)
+            and len(node.value.args) == 2
+            and isinstance(node.value.args[1], ast.Constant)
+        ):
+            return node.value.args[1].value
+    raise AssertionError("settings.py has no SECRET_KEY = os.environ.get(..., default)")
 
 
 class EntryLinkTokenTests(TestCase):
@@ -105,15 +136,18 @@ class EntryLinkTokenTests(TestCase):
     def test_committed_signing_key_refuses_to_mint(self):
         """R34: a key published in the repository signs nothing.
 
-        Read through the real configuration path, so the committed
-        ``django-insecure-`` default this deployment still carries is what makes
-        it fail.
+        The key is the default committed in the settings module, read from its
+        source, so the test still binds to the value this deployment ships
+        with. It is pinned with ``override_settings`` rather than taken from the
+        running settings, because a local env file that sets ``SECRET_KEY``
+        would otherwise replace it and make the test fail outside CI.
         """
         env = {
             gate_config.CREDENTIAL_ENV_VAR: GATE_CREDENTIAL,
             gate_config.LINK_TTL_ENV_VAR: "3600",
         }
-        with patch.dict(os.environ, env):
+        committed_key = _committed_secret_key_default()
+        with patch.dict(os.environ, env), override_settings(SECRET_KEY=committed_key):
             with self.assertRaises(model_access.GateNotConfigured):
                 model_access.mint_entry_link("dash")
 
