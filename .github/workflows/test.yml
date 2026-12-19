@@ -3,8 +3,9 @@ name: Tests
 # Runs the automated test suite as a merge gate. Triggers on every pull request
 # (submission and each update) and on merges to main. Uses the `pull_request`
 # event -- never `pull_request_target` -- so fork PRs run with no secrets and a
-# read-only token. See docs/admin/ci-required-check.md for making it a required
-# status check.
+# read-only token. Pull requests that change only documentation skip the suite
+# (see the `changes` job). See docs/admin/ci-required-check.md for making it a
+# required status check.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -21,10 +22,53 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Decides whether the suite needs to run. A pull request that changes only
+  # docs/ or top-level Markdown files cannot change the result: the test image
+  # is built from app/ and the CI containers mount no part of docs/. Pushes to
+  # main always run the suite. When the diff cannot be computed, the suite runs.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # The pull_request checkout is a merge commit; its first parent is
+          # the base branch, so HEAD^1..HEAD is exactly what the PR changes.
+          fetch-depth: 2
+
+      - name: Classify changed files
+        id: diff
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! files=$(git diff --name-only HEAD^1 HEAD); then
+            echo "Could not list changed files; running the suite."
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$files"
+          if printf '%s\n' "$files" | grep -qvE '^docs/|^[^/]+\.md$|^$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only documentation changed; skipping the test suite."
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # Job name `test-suite` is the required-status-check identifier -- do not
-  # rename it without updating branch protection on both repos.
+  # rename it without updating branch protection on both repos. When `changes`
+  # finds a docs-only pull request this job is skipped by its `if:`, and GitHub
+  # reports a job skipped that way as passing, so the required check is still
+  # satisfied. Do not move this filter to `on.pull_request.paths-ignore`: a
+  # workflow that never starts leaves the required check pending forever.
   test-suite:
     name: test-suite
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Free disk space
