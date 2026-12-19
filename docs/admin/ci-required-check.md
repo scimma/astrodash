@@ -18,6 +18,19 @@ In the branch-protection UI it appears as `test-suite` (GitHub may render it as
 `Tests / test-suite`). If the job is ever renamed in `test.yml`, update the
 required check on both repositories to match, or the gate silently stops binding.
 
+## Documentation-only pull requests
+
+A pull request that changes only files under `docs/` or Markdown files at the
+repository root does not run the suite. The workflow's `changes` job lists the
+files the pull request changes; when none is outside those paths, `test-suite`
+is skipped by its `if:` condition. GitHub reports a job skipped that way as
+passing, so the required check is satisfied and the pull request can merge.
+Pushes to `main` always run the suite.
+
+Keep the filter in the job, not in `on.pull_request.paths-ignore`. A workflow
+that a path filter stops from starting never reports `test-suite`, and a
+required check that never reports blocks the merge.
+
 ## Ordering (important)
 
 Enable the required check on a repository **only after** the `Tests` workflow is
