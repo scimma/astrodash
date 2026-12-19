@@ -1,7 +1,7 @@
 ---
 title: "AstroDash tag-driven release and deploy flow (build tag -> gitops image.tag -> ArgoCD)"
 date: 2026-08-10
-last_updated: 2026-12-10
+last_updated: 2026-12-19
 category: workflow-issues
 module: Release / CI-CD / GitOps deploy
 problem_type: workflow_issue
@@ -136,8 +136,9 @@ falling back to the literal `local` (`resolve_app_version` in
 `app/astrodash_project/settings.py`). The rendered surface is the footer, which
 links to `releases/tag/{% app_version %}` in
 `app/astrodash/templates/astrodash/base_site.html`. Despite references to a
-`/healthz` payload in comments and in the repo CLAUDE.md, **no `/healthz` route
-is registered** -- that path 404s. Scrape the footer instead:
+`/healthz` payload in code comments (`resolve_app_version`'s docstring and
+`app/astrodash/tests/test_monitoring.py`, which calls that builder dormant),
+**no `/healthz` route is registered** -- that path 404s. Scrape the footer instead:
 
 ```bash
 curl -s https://astrodash-dev.scimma.org/astrodash/ \
