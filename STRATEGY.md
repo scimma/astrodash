@@ -1,79 +1,101 @@
 ---
 name: AstroDash
-last_updated: 2026-05-14
+last_updated: 2026-12-21
 ---
 
 # AstroDash Strategy
 
-## Target problem
+## Purpose
 
-Astronomers, astrophysicists, and research scientists need to classify
-transients from spectra, but the best ML classifiers — DASH, Transformer,
-and emerging community models — require local install, GPU setup, or
-coding skills most of those researchers don't have. The classifiers exist;
-they're just out of reach of the people who'd benefit from using them.
+An astronomer triaging a night's alerts has few spectra to work with, and
+those few arrive scattered across TNS, WISeREP and follow-up programs. A
+classifier's raw output is not something an agent can safely act on: it
+carries no calibration, no refusal and no record of where it came from. For
+researchers without ML or software expertise, the same classifiers also sit
+out of reach behind local installs and GPU setup.
 
-## Our approach
+## Positioning
 
-Prioritize the researcher who wants to drop in a single spectrum and get a
-classification over the power user who'd happily install a tool. Zero-install
-web access is non-negotiable, and AstroDash takes responsibility for keeping
-the model library current so users don't have to track which classifier is
-state-of-the-art.
+AstroDash returns classifications that an agent or a researcher can act on
+with nothing to install. Each one carries a calibrated probability where the
+model has one and says plainly when it doesn't, and carries caveats, refusals
+and provenance under a contract shared with the other SCiMMA tools. AstroDash
+keeps the model library current and measures which models perform best, so
+neither the astronomer nor their agent has to keep track of that.
 
-## Who it's for
+## Users
 
-**Primary:** Research scientists, astronomers, and astrophysicists who need
-to classify a transient from a spectrum without ML expertise, without
-software expertise, and without installing, deploying, or staying current on
-the latest ML models.
+**Primary:** An astronomer triaging a night's alerts, usually through an
+agent. They use AstroDash to classify the spectra that exist: public spectra
+of candidates and follow-up spectra of shortlisted objects. That lets them
+confirm or drop objects faster than they could by hand.
+
+**Secondary:** A researcher who wants to drop a single spectrum into a web
+page and get a classification, with no ML expertise, no software expertise,
+and nothing to install.
+
+## Boundaries
+
+- AstroDash does not rank objects for follow-up; ranking belongs to the agent
+  layer.
+- AstroDash stays spectra-only; classification from photometry belongs to
+  SELDON and the brokers.
+
+_Resist a change when:_ it would have AstroDash decide which objects to follow
+up, or answer about an object without a spectrum.
 
 ## Key metrics
 
-- **Weekly active astronomers** — distinct astronomers using the tool in a
-  rolling 7-day window
-- **Single-spectrum completion rate** — fraction of upload attempts that
-  produce a classification the user accepts
-- **By-name completion rate** - fraction of by-name lookup attempts that
-  produce a classification the user accepts. Tracked separately from the
-  single-spectrum completion rate, whose denominator stays upload attempts, so
-  the two series remain comparable and show whether starting from a
-  designation converts better than starting from a file
-- **Time from upload to result** — median seconds from upload submission to
-  a returned classification for a single spectrum
-- **Returning astronomers** — fraction of weekly actives who were also active
-  in a prior week
-- **Citations in published papers** — quarterly count of peer-reviewed papers
+- **Classifications by surface** - weekly count of successful classifications,
+  split into web, REST API and agent (MCP); InfluxDB usage events (`surface`
+  tag; no MCP surface yet)
+- **Returning callers** - fraction of a week's users and agent clients who also
+  used AstroDash in an earlier week; InfluxDB for consented web visitors,
+  agent clients need a per-client identity first
+- **Model performance on new spectra** - per model, macro precision and recall
+  and calibration on the monthly WISeREP set; the leaderboard (calibration not
+  yet measured)
+- **Time to classify a new public spectrum** - median hours from a spectrum
+  appearing on TNS or WISeREP to AstroDash having classified it; not measured
+  yet
+- **Citations in published papers** - quarterly count of peer-reviewed papers
   citing AstroDash for a classification
 
 ## Tracks
 
-### Core classification experience
+### Agent surfaces
 
-The drop-in-a-spectrum web flow and the surfaces built around it — batch
-upload, spectral twins explorer, redshift estimation. The surface area the
-casual user actually touches.
+How the primary user's agent reaches AstroDash: the MCP server, the REST API,
+the tool contract shared with Crossmatch and SELDON, sign-in for heavier tools,
+integrations such as Blast, and handling an agent's batch of spectra without
+tying up the web service.
 
-_Why it serves the approach:_ owns the "no install, no expertise"
-commitment. If this flow breaks or gains friction, the approach fails at
-its core promise.
+_Why it serves the approach:_ it is the delivery channel for answers an agent
+can act on, and it is what makes zero-install true for an agent. When it
+competes with Web experience for effort, it wins by default.
 
-### Model library & curation
+### Spectrum intake
 
-Adding, retiring, and maintaining the classifiers AstroDash ships with —
-DASH CNN, the 1D CNN and latent models, and community-contributed TorchScript models —
-including evaluation and accuracy testing before integration.
+Finding new public spectra on TNS and WISeREP, and follow-up spectra of
+shortlisted objects, and classifying them without anyone uploading a file.
 
-_Why it serves the approach:_ owns the commitment that users don't have
-to track which ML model is best. AstroDash absorbs that work on their
-behalf.
+_Why it serves the approach:_ it addresses the scattered-spectra problem
+directly.
 
-### Ecosystem integration
+### Model library and evaluation
 
-The API surface, identity and access management, and integrations with
-external transient-research tools (Blast and others) so AstroDash can be
-called from existing pipelines and workflows.
+Adding, retiring and maintaining classifiers, community TorchScript models
+included, and including models that need a GPU to answer in time; and scoring
+each one on new spectra for accuracy and calibration.
 
-_Why it serves the approach:_ extends "zero-install, no-expertise"
-outward — users get AstroDash classifications from inside the other tools
-they already use, without leaving their workflow to install anything.
+_Why it serves the approach:_ it keeps the promise that AstroDash tracks which
+models perform best, so nobody else has to, and it is where calibrated
+probabilities come from.
+
+### Web experience
+
+The single-spectrum flow, batch upload, spectral twins and redshift estimation,
+for the secondary user.
+
+_Why it serves the approach:_ it keeps zero-install, no-expertise
+classification for researchers working by hand.
