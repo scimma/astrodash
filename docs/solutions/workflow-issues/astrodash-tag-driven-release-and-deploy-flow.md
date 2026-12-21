@@ -1,7 +1,7 @@
 ---
-title: "AstroDash tag-driven release and deploy flow (build tag -> gitops image.tag -> ArgoCD)"
+title: "AstroDash tag-driven release and deploy flow (release or DEV tag -> gitops image.tag -> ArgoCD)"
 date: 2026-08-10
-last_updated: 2026-12-19
+last_updated: 2026-12-21
 category: workflow-issues
 module: Release / CI-CD / GitOps deploy
 problem_type: workflow_issue
@@ -15,7 +15,7 @@ applies_when:
 tags: [release, deploy, argocd, gitops, docker-tag, ci-cd, versioning, merge-request, init-data, data-manifest]
 ---
 
-# AstroDash tag-driven release and deploy flow (build tag -> gitops image.tag -> ArgoCD)
+# AstroDash tag-driven release and deploy flow (release or DEV tag -> gitops image.tag -> ArgoCD)
 
 ## Context
 
@@ -40,6 +40,7 @@ enable (!13).
 fires only on tags matching two patterns (its `on.push.tags` list):
 
 - `dev[0-9]-v<X.Y.Z>` -> builds `registry.gitlab.com/ncsa-caps-rse/astrodash-k8s-gitops:<tag>` **and** `:dev`
+  (one digit only: a `dev10-` tag builds nothing, as `docs/admin/updating-data-files.md` Step 5 notes)
 - `v<X.Y.Z>` -> builds `...:<tag>` **and** `:latest`
 
 Tag-shape convention: **DEV tags are lightweight** (with one exception,
@@ -47,6 +48,15 @@ Tag-shape convention: **DEV tags are lightweight** (with one exception,
 with message `"vX.Y.Z SCiMMA Astrodash"`. `v1.3.0` and `v1.4.0` were pushed lightweight. The
 build workflow fires on either kind, so the shape is convention only; prefer an
 annotated release tag.
+
+**DEV can also run an image CI never built.** An image built and pushed by
+hand (`docs/admin/updating-data-files.md` Step 5, Option B) carries an opaque
+`build-<YYYYMMDD>-<N>` tag, and DEV has run such tags since 2026-12. For one,
+steps 1 and 2 of the order below become "confirm the tag is in the registry".
+Its footer links to a GitHub release page that does not exist, so the check is
+that the footer shows the tag, not that the link resolves. Moving DEV from such
+an image back to a CI-built DEV tag replaces whatever the hand-built image
+contained, so confirm with the maintainer first.
 
 **Push tags to `upstream`, not `origin`.** The build only runs where the GitLab
 registry secrets live -- the canonical `scimma/astrodash` repo. A tag pushed to
@@ -66,15 +76,17 @@ Make the change on a feature branch cut from the canonical `main` and open a
 merge request into `ncsa-caps-rse/astrodash-k8s-gitops` `main`. An agent pushes
 that branch to the machine account's fork (the `bot` remote) and opens the MR
 with `glab`; a human operator can push the branch to the canonical project
-instead (`docs/operator-runbook.md`, Step 6). Either way the maintainer merges
+instead (`docs/admin/updating-data-files.md`, Step 7). Either way the maintainer merges
 it. Do not commit to the gitops `main` directly; whatever reaches it is
 deployed. The
 gitops project runs no pipeline, so an MR shows no checks: put the `helm
 template` render diff for the affected environment in the MR description
 instead, so the reviewer can see exactly what will change in the cluster.
 
-**Merged is not deployed.** ArgoCD polls `main`; the PROD instance's
-`argocd-cm` sets `timeout.reconciliation: 120s` with up to `60s` of jitter.
+**Merged is not deployed.** ArgoCD polls `main` on the Argo CD chart's default
+reconciliation interval (`timeout.reconciliation: 120s` with up to `60s` of
+jitter); `infrastructure/argocd/values.yaml` in the gitops repo does not
+override it, so both clusters behave the same.
 Observed delays from merge to sync run from about two minutes (2026-12-01: !12
 merged 14:08 UTC, new pod started 14:10) to over four (2026-12-10, the `v1.4.0`
 PROD bump !16: merged 16:51:59, sync started 16:56:16, pod Ready 16:57:27). Wait about
@@ -199,7 +211,7 @@ git push upstream v1.3.0                                   # builds :v1.3.0 and 
 
 ## Related
 - Repo CLAUDE.md "Versioning (APP_VERSION)" and "Deployment and the gitops repo" sections
-- `docs/solutions/workflow-issues/push-rejected-workflow-scope-stale-fork.md` (fork-push gotcha in the same tag/push workflow)
+- `docs/solutions/workflow-issues/push-rejected-workflow-scope-stale-fork.md` (historical: a fork branch push rejected for a missing `workflow` scope; cannot occur on the current `bot` path)
 - `docs/plans/2026-11-20-0725-feat-usage-metrics-influxdb-plan.md` (the rollout that exercised the merge-request flow end to end)
 - Companion gitops repo: `../astrodash-k8s-gitops` (Helm chart, per-env values, ArgoCD apps)
 - `docs/admin/updating-data-files.md` (uploading data to the bucket and regenerating the manifest that `init-data` follows)

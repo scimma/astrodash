@@ -10,7 +10,13 @@ Pushing the tag only builds an image. Nothing is deployed until an environment's
 ### DEV tag
 A tag that builds a numbered test image of an upcoming **Release tag**'s version for DEV, one number per attempt; PROD never runs a DEV-tag image.
 
+CI builds only **DEV tag** and **Release tag** images. DEV may also run an image built and pushed by hand, whose tag is neither, so the tag DEV names is not always a DEV tag.
+
 ### Data manifest
 The list of external data files an image expects on its data volume, each pinned to a specific stored version and baked into the image itself.
 
 A release's new or changed data reaches a cluster only when that image starts and fetches what its manifest names. Data is never copied onto the volume by hand, so checking a release's data means checking its manifest against the object store.
+
+## Flagged ambiguities
+
+- "Build tag" had been used for the git tag that makes CI build an image; say **Release tag** or **DEV tag** instead, because hand-built DEV images carry tags starting with `build-`.

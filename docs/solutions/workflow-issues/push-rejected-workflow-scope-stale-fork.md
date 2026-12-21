@@ -1,7 +1,7 @@
 ---
 title: "Fork push rejected for `workflow` scope when origin/main lags upstream"
 date: 2026-08-10
-last_updated: 2026-12-01
+last_updated: 2026-12-21
 category: workflow-issues
 module: Git fork workflow / GitHub Actions
 problem_type: workflow_issue
@@ -25,7 +25,10 @@ branches to `origin` over HTTPS with a `GH_TOKEN` Personal Access Token that
 lacked the `workflow` scope. Today the VM has no `GH_TOKEN`, `origin` is
 read-only to it, and branches go to the `skoranda-agent` fork (the `bot`
 remote) with that account's `gh` token, which carries the `workflow` scope, so
-this rejection cannot occur on the current path. The mechanism below still
+this rejection cannot occur on the current path (scimma/astrodash#102 pushed a
+`.github/workflows/` edit through `bot` without it). `bot/main` lags
+`upstream/main` too, so the diagnosis below reads `bot/main..<branch>` there.
+The mechanism below still
 applies to any push made with a token that lacks the `workflow` scope, to any
 fork whose default branch lags `upstream`.
 
@@ -93,7 +96,10 @@ evaluated over the full `remote..branch` commit range (not just your commit)
 turns a baffling rejection into a one-line diagnosis, and points at the correct
 remedy: sync the fork, don't broaden the token's scope. Keeping a PAT narrow
 (no `workflow` scope) is the safer default; syncing `origin/main` preserves that
-posture instead of widening the token to work around a stale fork.
+posture instead of widening the token to work around a stale fork. The current
+`bot` setup takes the other route on purpose: its token carries `workflow`, and
+the safeguard is that GitHub lets that account write only to its own fork.
+Syncing the fork stays the fix whenever a token is deliberately kept narrow.
 
 ## When to Apply
 
@@ -128,5 +134,5 @@ $ git push -u origin fix/footer-nsf-disclaimer
 ```
 
 ## Related
-- Repo CLAUDE.md "Git workflow" section (current remotes: the `bot` push target, no `GH_TOKEN`, the HTTPS rewrite)
+- Repo-root CLAUDE.md "Git workflow" section (current remotes: the `bot` push target, no `GH_TOKEN`, the HTTPS rewrite). It is gitignored, so it exists only in the maintainer's checkout, not in clones.
 - upstream issue scimma/astrodash#51 (the footer change that surfaced this)
