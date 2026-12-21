@@ -158,3 +158,6 @@ astrodash-logs/
 # not in the repo -- see app/wiserep_scrape/README.md.
 app/wiserep_scrape/data/
 wiserep_data/
+
+# ce-retro decision record (local only)
+.context/compound-engineering/
