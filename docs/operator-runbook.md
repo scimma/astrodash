@@ -1,5 +1,7 @@
 # Django LTS Upgrade and Celery Removal — Operator Runbook
 
+> **Historical record, not a current procedure.** This runbook covered the June 2026 Django 5.2 upgrade and Celery removal, which is finished. Its git steps (local merges, pushing `main`, tags on `origin`) do not match how changes land now; for releases and gitops changes see `docs/admin/updating-data-files.md` and `docs/solutions/workflow-issues/astrodash-tag-driven-release-and-deploy-flow.md`.
+
 This runbook covers pre-merge verification, merge sequencing, and post-merge
 smoke for the Django 5.2 LTS upgrade and Celery infrastructure removal landed
 on `feature/django-lts-upgrade`.
