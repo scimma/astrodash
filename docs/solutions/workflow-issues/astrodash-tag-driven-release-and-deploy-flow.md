@@ -1,7 +1,7 @@
 ---
 title: "AstroDash tag-driven release and deploy flow (release or DEV tag -> gitops image.tag -> ArgoCD)"
 date: 2026-08-10
-last_updated: 2026-12-21
+last_updated: 2026-12-22
 category: workflow-issues
 module: Release / CI-CD / GitOps deploy
 problem_type: workflow_issue
@@ -72,16 +72,9 @@ repo is `../astrodash-k8s-gitops`; both ArgoCD apps track `targetRevision: HEAD`
 - DEV -> `apps/astrodash/values-dev.yaml` (`pullPolicy: Always`)
 - PROD -> `apps/astrodash/values-prod.yaml` (`pullPolicy: IfNotPresent`)
 
-Make the change on a feature branch cut from the canonical `main` and open a
-merge request into `ncsa-caps-rse/astrodash-k8s-gitops` `main`. An agent pushes
-that branch to the machine account's fork (the `bot` remote) and opens the MR
-with `glab`; a human operator can push the branch to the canonical project
-instead (`docs/admin/updating-data-files.md`, Step 7). Either way the maintainer merges
-it. Do not commit to the gitops `main` directly; whatever reaches it is
-deployed. The
-gitops project runs no pipeline, so an MR shows no checks: put the `helm
-template` render diff for the affected environment in the MR description
-instead, so the reviewer can see exactly what will change in the cluster.
+Land it by merge request, never by a commit to the gitops `main`; the branch,
+the `bot`/`glab` route for an agent, and the render diff that stands in for
+the missing pipeline are in `docs/admin/updating-data-files.md` Step 7.
 
 **Merged is not deployed.** ArgoCD polls `main` on the Argo CD chart's default
 reconciliation interval (`timeout.reconciliation: 120s` with up to `60s` of
@@ -104,21 +97,17 @@ kubectl -n argocd get application astrodash -o jsonpath='{.status.sync.revision}
 # must equal the gitops merge commit SHA before Synced means anything
 ```
 
-**Expect a short outage on every rollout.** The web Deployment uses the
-`Recreate` strategy (`apps/astrodash/templates/deployment-app.yaml` in the gitops repo), because
-the data volume cannot attach to two pods at once. The old pod stops before the
-new one starts, and the new pod's `init-data` container downloads any data
-files the release added or changed in the manifest before the web container
-starts. A release that adds data therefore has a longer outage: `v1.3.0` added
-about 1.2 GB; `v1.4.0` added or changed about 415 MB and was down for about a minute.
+**Expect a short outage on every rollout** (the `Recreate` strategy and the
+`init-data` download; `docs/admin/updating-data-files.md` Step 7 and the comment on `strategy` in the gitops
+repo's `apps/astrodash/templates/deployment-app.yaml` explain why). Measured:
+`v1.3.0` added about 1.2 GB of data; `v1.4.0` added or changed about 415 MB and
+was down for about a minute.
 
-**A release's new data is never copied onto the volume by hand.** Data reaches
-a cluster only through the bucket and the manifest baked into the image
-(`app/entrypoints/astrodash-data.json`, written by `initialize_data.py
-manifest`; procedure in `docs/admin/updating-data-files.md`). A handoff note
-listing "new files" and free space on PROD's volume is about headroom, not a
-copy step; the `v1.4.0` rollout briefly planned a hand copy from such a note.
-To confirm before the PROD MR that `init-data` will find everything, diff the
+**A release's new data is never copied onto the volume by hand** (CONCEPTS.md,
+"Data manifest"). A handoff note listing "new files" and free space on PROD's
+volume is about headroom, not a copy step; the `v1.4.0` rollout briefly planned
+a hand copy from such a note. To confirm before the PROD MR that `init-data`
+will find everything in `app/entrypoints/astrodash-data.json`, diff the
 manifest between the old and new tags, then check each added or changed object
 anonymously at its pinned version:
 
@@ -210,7 +199,7 @@ git push upstream v1.3.0                                   # builds :v1.3.0 and 
 ```
 
 ## Related
-- Repo CLAUDE.md "Versioning (APP_VERSION)" and "Deployment and the gitops repo" sections
+- Repo CLAUDE.md "Versioning (APP_VERSION)" and "Deployment and the gitops repo" sections (CLAUDE.md is gitignored, so only the maintainer's checkout has it)
 - `docs/solutions/workflow-issues/push-rejected-workflow-scope-stale-fork.md` (historical: a fork branch push rejected for a missing `workflow` scope; cannot occur on the current `bot` path)
 - `docs/plans/2026-11-20-0725-feat-usage-metrics-influxdb-plan.md` (the rollout that exercised the merge-request flow end to end)
 - Companion gitops repo: `../astrodash-k8s-gitops` (Helm chart, per-env values, ArgoCD apps)
