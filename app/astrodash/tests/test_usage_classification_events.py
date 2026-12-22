@@ -290,7 +290,6 @@ def rest_services(spectrum):
             "astrodash.views.get_spectrum_service",
             return_value=MagicMock(
                 get_spectrum_data=AsyncMock(return_value=spectrum),
-                save_spectrum=AsyncMock(return_value=None),
             ),
         ),
         patch(

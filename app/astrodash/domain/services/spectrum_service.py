@@ -965,31 +965,3 @@ class SpectrumService:
             logger.exception("Error getting spectrum data: %s", e)
             raise SpectrumValidationException(_UNCLASSIFIED_FAILURE_MESSAGE) from e
 
-    async def save_spectrum(self, spectrum: Spectrum) -> Spectrum:
-        """
-        Save spectrum to database.
-
-        Args:
-            spectrum: Spectrum object to save
-
-        Returns:
-            Spectrum object (after saving)
-
-        Raises:
-            SpectrumValidationException: If spectrum validation fails
-        """
-        try:
-            logger.debug(f"Saving spectrum {spectrum.id} to database")
-
-            # Validate spectrum before saving
-            validate_spectrum(spectrum.x, spectrum.y, spectrum.redshift)
-
-            # Save to database using async wrapper
-            saved_spectrum = await run_db_work(self.db_repo.save, spectrum)
-
-            logger.debug(f"Successfully saved spectrum {spectrum.id} to database")
-            return saved_spectrum
-
-        except Exception as e:
-            logger.error(f"Error saving spectrum to database: {e}")
-            raise SpectrumValidationException(f"Failed to save spectrum: {str(e)}")

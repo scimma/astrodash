@@ -265,10 +265,6 @@ def process_spectrum(request):
             file=uploaded_file,
             object_name=object_name,
         )
-        try:
-            async_to_sync(spectrum_service.save_spectrum)(spectrum)
-        except Exception as exc:  # noqa: BLE001 - best effort persistence
-            logger.warning("Unable to persist spectrum: %s", exc)
 
         processed = async_to_sync(processing_service.process_spectrum_with_params)(
             spectrum=spectrum,

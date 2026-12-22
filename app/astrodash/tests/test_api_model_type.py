@@ -115,7 +115,6 @@ def _mock_classification(model_type):
 
     spectrum_svc = MagicMock(
         get_spectrum_data=AsyncMock(return_value=MagicMock()),
-        save_spectrum=AsyncMock(return_value=None),
     )
     processing_svc = MagicMock(
         process_spectrum_with_params=AsyncMock(return_value=fake_processed)

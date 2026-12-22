@@ -121,7 +121,6 @@ def _mock_services() -> Tuple[MagicMock, MagicMock, MagicMock]:
 
     spectrum_svc = MagicMock(
         get_spectrum_data=AsyncMock(return_value=MagicMock()),
-        save_spectrum=AsyncMock(return_value=None),
     )
     processing_svc = MagicMock(
         process_spectrum_with_params=AsyncMock(return_value=processed)
@@ -222,7 +221,6 @@ class ObjectParameterContractTests(SimpleTestCase):
                     "export for '2002er' exceeded the 120-second deadline"
                 )
             ),
-            save_spectrum=AsyncMock(return_value=None),
         )
         params = json.dumps({"modelType": "dash", OBJECT_PARAM: "2002er"})
         resp, _ = self._post({"params": params}, spectrum_svc=failing)
@@ -246,7 +244,6 @@ class ObjectParameterContractTests(SimpleTestCase):
             get_spectrum_data=AsyncMock(
                 side_effect=AmbiguousDesignationException("2002e", matches)
             ),
-            save_spectrum=AsyncMock(return_value=None),
         )
         params = json.dumps({"modelType": "dash", OBJECT_PARAM: "2002e"})
         resp, _ = self._post({"params": params}, spectrum_svc=failing)

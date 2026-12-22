@@ -241,29 +241,6 @@ class _NamedPayload(io.BytesIO):
         self.name = name
 
 
-class _TransientFileReader(FileSpectrumRepository):
-    """The file readers, reused without persisting what they parse.
-
-    Retention of a fetched spectrum is the caller's decision, so ``save`` here
-    hands the parsed spectrum straight back and no storage directory is
-    created.
-    """
-
-    def __init__(self) -> None:
-        """Build the reader, deliberately holding no storage."""
-
-    def save(self, spectrum: Spectrum) -> Spectrum:
-        """Return the spectrum without storing it.
-
-        Args:
-            spectrum: The spectrum the readers just parsed.
-
-        Returns:
-            That same spectrum.
-        """
-        return spectrum
-
-
 class WiserepSpectrumRepository(SpectrumRepository):
     """Fetches the spectrum a chosen WISeREP candidate points at."""
 
@@ -288,7 +265,7 @@ class WiserepSpectrumRepository(SpectrumRepository):
             settings=self._settings,
             session=make_host_pinned_session(self._host, self._port),
         )
-        self._reader = _TransientFileReader()
+        self._reader = FileSpectrumRepository(self._settings)
 
     def get_for_candidate(self, candidate: SpectrumCandidate) -> Spectrum:
         """Download and read the spectrum a candidate points at.

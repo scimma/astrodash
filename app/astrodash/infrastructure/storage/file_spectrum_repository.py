@@ -5,61 +5,45 @@ from astrodash.shared.utils.validators import validate_spectrum
 from astrodash.config.logging import get_logger
 from astrodash.core.exceptions import FileReadException, SpectrumValidationException
 from astrodash.infrastructure.ml.data_processor import DashSpectrumProcessor
-import json
-import os
-import uuid
 from typing import Any, Optional
 
 logger = get_logger(__name__)
 
 class FileSpectrumRepository(SpectrumRepository):
     """
-    File-based repository for spectra. Stores spectra as JSON files in a directory.
+    Reads uploaded spectrum files and returns what they parse to. Nothing is
+    stored: the parsed spectrum lives only as long as the request that read it.
     Uses DashSpectrumProcessor to parse files.
     """
     def __init__(self, config: Settings = None):
         self.config = config or get_settings()
         self.processor = DashSpectrumProcessor(w0=4000, w1=9000, nw=1024)
-        self.storage_dir = os.path.join(self.config.storage_dir, "spectra")
-        os.makedirs(self.storage_dir, exist_ok=True)
 
     def save(self, spectrum: Spectrum) -> Spectrum:
-        try:
-            validate_spectrum(spectrum.x, spectrum.y, spectrum.redshift)
-            if not spectrum.id:
-                spectrum.id = str(uuid.uuid4())
-            path = os.path.join(self.storage_dir, f"{spectrum.id}.json")
-            with open(path, "w") as f:
-                json.dump({
-                    "id": spectrum.id,
-                    "object_designation": spectrum.object_designation,
-                    "file_name": spectrum.file_name,
-                    "x": spectrum.x,
-                    "y": spectrum.y,
-                    "redshift": spectrum.redshift,
-                    "meta": spectrum.meta
-                }, f)
-            logger.debug(f"Saved spectrum {spectrum.id} to {path}")
-            return spectrum
-        except Exception as e:
-            logger.error(f"Error saving spectrum: {e}", exc_info=True)
-            raise
+        """Refuse to store a spectrum.
+
+        Args:
+            spectrum: The spectrum that would be stored.
+
+        Returns:
+            Never returns.
+
+        Raises:
+            NotImplementedError: Always. An uploaded spectrum is not kept once
+                its answer is returned.
+        """
+        raise NotImplementedError("FileSpectrumRepository reads files and does not save")
 
     def get_by_id(self, spectrum_id: str) -> Optional[Spectrum]:
-        path = os.path.join(self.storage_dir, f"{spectrum_id}.json")
-        if not os.path.exists(path):
-            return None
-        with open(path, "r") as f:
-            data = json.load(f)
-        return Spectrum(
-            id=data["id"],
-            object_designation=data.get("object_designation"),
-            file_name=data.get("file_name"),
-            x=data["x"],
-            y=data["y"],
-            redshift=data.get("redshift"),
-            meta=data.get("meta", {})
-        )
+        """Look a spectrum up by storage identifier.
+
+        Args:
+            spectrum_id: An internal storage identifier.
+
+        Returns:
+            ``None``; nothing is stored here to find.
+        """
+        return None
 
     def get_by_osc_ref(self, osc_ref: str) -> Optional[Spectrum]:
         # Not implemented for file-based repo
@@ -148,15 +132,14 @@ class FileSpectrumRepository(SpectrumRepository):
             # Create spectrum object
             spectrum_obj = Spectrum(x=list(wavelength), y=list(flux), file_name=filename)
 
-            # Validate before saving
+            # Validate before returning
             try:
                 validate_spectrum(spectrum_obj.x, spectrum_obj.y, spectrum_obj.redshift)
             except Exception as e:
                 logger.error(f"Spectrum validation failed for .lnw file: {e}")
                 return None
 
-            saved_spectrum = self.save(spectrum_obj)
-            return saved_spectrum
+            return spectrum_obj
 
         except Exception as e:
             logger.error(f"Error reading .lnw file {filename}: {e}", exc_info=True)
@@ -208,7 +191,7 @@ class FileSpectrumRepository(SpectrumRepository):
                 logger.error(f"Spectrum validation failed for text file: {e}")
                 return None
 
-            return self.save(spectrum_obj)
+            return spectrum_obj
 
         except Exception as e:
             logger.error(f"Error reading text file {filename}: {e}", exc_info=True)
@@ -263,7 +246,7 @@ class FileSpectrumRepository(SpectrumRepository):
                 logger.error(f"Spectrum validation failed for LRIS .spec file: {e}")
                 return None
 
-            return self.save(spectrum_obj)
+            return spectrum_obj
 
         except Exception as e:
             logger.error(f"Error reading LRIS .spec file {filename}: {e}", exc_info=True)
@@ -334,7 +317,7 @@ class FileSpectrumRepository(SpectrumRepository):
                     logger.error(f"Spectrum validation failed for CSV file: {e}")
                     return None
 
-                return self.save(spectrum_obj)
+                return spectrum_obj
 
             logger.error(f"No valid spectrum data in CSV file {filename}")
             return None
@@ -429,7 +412,7 @@ class FileSpectrumRepository(SpectrumRepository):
                     logger.error(f"Spectrum validation failed for FITS file: {e}")
                     return None
 
-                return self.save(spectrum_obj)
+                return spectrum_obj
 
             finally:
                 hdul.close()
