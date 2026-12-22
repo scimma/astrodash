@@ -113,9 +113,10 @@ def process_with_progress(file_list):
             processed = min(i + 10, total_files)
             pbar.update(processed - i)
 
-            # Rate limiting consideration
-            # API allows 600 requests/minute with 100 burst limit
-            time.sleep(0.1)
+            # Rate limiting consideration: the API allows a per-address number
+            # of classifications a minute (20 by default; see the served
+            # OpenAPI document) and answers 429 with Retry-After beyond it.
+            time.sleep(3)
 
     return results
 ```
@@ -472,9 +473,9 @@ def log_api_calls(logger=None):
 2. **Error Handling**: Implement retry logic with exponential backoff (API provides 429 with Retry-After)
 3. **Caching**: Implement client-side caching (backend has limited built-in caching)
 4. **Connection Management**: Use connection pooling and session reuse
-5. **Async Processing**: Use async HTTP clients for concurrent processing
+5. **One at a time**: Send classifications one after another; concurrent requests are refused as `busy` once the service is at capacity
 6. **Monitoring**: Use the built-in structured logging and request tracking
-7. **Rate Limiting**: Respect 600 requests/minute limit with 100 burst allowance
+7. **Rate Limiting**: Respect the per-address limit the served OpenAPI document states, and `Retry-After` on `429` and `503`
 8. **Resource Management**: Clean up temporary files and connections
 9. **Validation**: Validate file types (`.fits`, `.dat`, `.txt`, `.lnw`, `.csv`) before upload
 10. **Graceful Degradation**: Implement fallback strategies for critical operations

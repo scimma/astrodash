@@ -38,9 +38,12 @@ multipart/form-data
 {
   "estimated_redshift": 0.123,
   "estimated_redshift_error": 0.005,
-  "message": "No valid templates found for this type/age."
+  "message": "Redshift estimated successfully using DASH templates"
 }
 ```
+
+This shape is provisional. When no redshift can be estimated, the answer is a
+refusal (`422 redshift_not_estimated`), not a `200` with nulls.
 
 ## Example
 
@@ -67,19 +70,20 @@ curl -X POST "http://localhost:8000/api/v1/estimate-redshift" \
 ## Notes
 
 - Use `/api/v1/analysis-options` to get valid SN types and age bins.
+- Redshift shares the per-address rate limit, the concurrency cap and the
+  byte cap with classification; see [Security](../security.md). A spectrum you
+  submit is not stored after its answer is returned.
 
 ## Common Errors
 
-- 422: File required
+Refusals follow the agent response contract; see [Error Model](../errors.md).
 
-  ```json
-  { "detail": "File upload is required for redshift estimation." }
-  ```
-
-- 404: Unknown type/age combination
-
-  ```json
-  { "detail": "Template not found for SN type 'Ia' and age bin '2 to 6'." }
-  ```
-
-- The `message` field is present if no valid templates are found.
+| Status | Code | When |
+|---|---|---|
+| 400 | `invalid_parameter` | `file`, `sn_type` or `age_bin` is missing; `param` names it |
+| 403 | `not_available` | Classification over the API is switched off on this deployment |
+| 411, 413 | `length_required`, `payload_too_large` | No `Content-Length`, or a body over the byte cap |
+| 422 | `invalid_spectrum` | The file is not UTF-8 text or holds no readable spectrum |
+| 422 | `redshift_not_estimated` | No redshift could be estimated for this spectrum, type and age |
+| 429 | `rate_limited` | Over this address's allowance for the minute |
+| 503 | `busy`, `service_unavailable` | At capacity, or the limiter is unavailable |

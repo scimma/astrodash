@@ -32,6 +32,26 @@
     these records identifies you or your browser.
   </p>
 
+  <h2 class="h5 mt-4">Spectra you submit</h2>
+  <p>
+    A spectrum you upload, on these pages or through the API, is not stored
+    once its classification has been returned. On the classify page, the
+    uploaded file and the spectrum read from it are held in the web server's
+    memory for up to an hour so that you can re-run the classification with
+    other settings without uploading again; they are then discarded, and are
+    never written to the database or a backup. The values computed from your
+    upload, such as the results shown, are kept with your session for its two
+    weeks. A spectrum AstroDash fetches by name from WISeREP is public data and
+    may be kept.
+  </p>
+  <h2 class="h5 mt-4">Request limits</h2>
+  <p>
+    To limit how many classification requests one caller can make through the
+    API, AstroDash uses your network address, in hashed form, to count your
+    requests for the current minute. The hash is made with a key held only on
+    SCiMMA's servers, is held in memory for that minute, and is then dropped.
+    Your network address is not stored for this or any other purpose.
+  </p>
   <h2 class="h5 mt-4">What is added if you accept</h2>
   <p>
     If you accept, AstroDash gives your browser a random visitor ID in a

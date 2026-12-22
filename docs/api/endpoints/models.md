@@ -1,5 +1,12 @@
 # User Models
 
+> **Upload, update and delete are not available.** Until sign-in exists,
+> `POST /models/upload`, `PUT /models/{model_id}/update` and
+> `DELETE /models/{model_id}/delete` answer every request with `401` and code
+> `sign_in_required`. Listing models and reading a model's information still
+> work. The rest of this page describes those routes as they were, for
+> reference.
+
 Manage user-uploaded models and metadata.
 
 ## Endpoints

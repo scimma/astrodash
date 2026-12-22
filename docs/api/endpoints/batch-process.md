@@ -1,5 +1,10 @@
 # Batch Process
 
+> **Not available.** `POST /batch-process` answers every request with
+> `403` and code `not_available` until batches run off the request thread.
+> Classify spectra one at a time with [Process Spectrum](process-spectrum.md).
+> The rest of this page describes the route as it was, for reference.
+
 Process and classify multiple spectra from a single uploaded ZIP file.
 
 ## Endpoint
