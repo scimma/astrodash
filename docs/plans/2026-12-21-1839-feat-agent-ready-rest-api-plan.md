@@ -232,11 +232,6 @@ This plan covers the REST API area of the Agent surfaces track. The breakdown be
 - What the privacy page says about uploads stored before this change, while the decision on deleting them is open. U11 states what the code does from the change onward; the maintainer supplies the sentence about earlier uploads.
 - PROD is switched on only after a classification has been timed on DEV for each model, because the PROD limit values of KTD6 and KTD8 are set from that measurement.
 
-**Deferred to Implementation**
-
-- The final list of refusal codes, taken from the tagged spec.
-- Whether the capped upload handler is shared with the twins module or written beside it, once the two are compared in code.
-
 **Deferred to the step 3 and step 4 planning pass**
 
 - How the model list (a bare JSON array) and the full line list (an object keyed by element name) carry the caveats and provenance of R13 while R16 keeps them additive. The contract treats such a shape as outside it until a conformant route exists (KTD2).
