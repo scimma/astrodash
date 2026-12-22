@@ -1,6 +1,7 @@
 """Helpers for driving the REST API's reopened classification routes in tests."""
 
 import os
+import uuid
 from unittest import mock
 
 from django.test import override_settings
@@ -9,18 +10,34 @@ from django.test import override_settings
 REAL_SECRET_KEY = "test-signing-key-not-the-committed-placeholder"
 
 
-class _ClassificationOpen:
-    """Switch API classification on, with a real signing key.
+def fresh_caches() -> dict:
+    """In-memory caches with no state shared with any other test."""
+    run = uuid.uuid4().hex
+    return {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": f"api-tests-{run}",
+        },
+        "upload_copies": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": f"api-tests-copies-{run}",
+        },
+    }
 
-    Usable as a context manager or, like a ``mock.patch`` patcher, with
-    ``start()`` and ``stop()``.
+
+class _ClassificationOpen:
+    """Switch API classification on, with a real signing key and fresh caches.
+
+    The caches are in memory and new for each use, so the rate limiter and the
+    concurrency slots start empty. Usable as a context manager or, like a
+    ``mock.patch`` patcher, with ``start()`` and ``stop()``.
     """
 
     def __init__(self) -> None:
         self._env = mock.patch.dict(
             os.environ, {"ASTRODASH_API_CLASSIFICATION_ENABLED": "true"}
         )
-        self._key = override_settings(SECRET_KEY=REAL_SECRET_KEY)
+        self._key = override_settings(SECRET_KEY=REAL_SECRET_KEY, CACHES=fresh_caches())
 
     def start(self) -> None:
         self._env.start()

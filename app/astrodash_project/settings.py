@@ -206,6 +206,10 @@ CACHES = {
     'default': {
         "BACKEND": "django.core.cache.backends.redis.RedisCache",
         "LOCATION": f"{REDIS_OR_SENTINEL}://{REDIS_SERVICE}:{REDIS_PORT}",
+        # An unreachable Redis raises within a second instead of holding a
+        # worker: the API rate limiter refuses then, and the other cache users
+        # already carry on without it.
+        "OPTIONS": {"socket_connect_timeout": 1, "socket_timeout": 1},
     },
     # The classify page's re-run copy of an upload (the file and its processed
     # arrays). Kept apart from "default" so nothing a caller submits reaches

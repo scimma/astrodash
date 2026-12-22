@@ -7,7 +7,7 @@ from unittest import mock
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 
-from astrodash.tests.api_fixtures import REAL_SECRET_KEY, ClassifyServices
+from astrodash.tests.api_fixtures import REAL_SECRET_KEY, ClassifyServices, fresh_caches
 
 SWITCH_ON = {"ASTRODASH_API_CLASSIFICATION_ENABLED": "true"}
 COMMITTED_KEY = "django-insecure-the-committed-placeholder"
@@ -20,6 +20,7 @@ def classify(client):
     return client.post(CLASSIFY, data={"params": json.dumps({"modelType": "dash"})})
 
 
+@override_settings(CACHES=fresh_caches())
 class SwitchTests(SimpleTestCase):
     def test_switched_off_classify_and_redshift_refuse_without_running(self):
         with mock.patch.dict(os.environ, {}, clear=False), override_settings(
@@ -58,6 +59,7 @@ class SwitchTests(SimpleTestCase):
         self.assertEqual(response.status_code, 403)
 
 
+@override_settings(CACHES=fresh_caches())
 class ClosedRouteTests(SimpleTestCase):
     def requests(self):
         return [
