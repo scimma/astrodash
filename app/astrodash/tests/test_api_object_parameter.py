@@ -6,29 +6,26 @@ catalogue-specific ``oscRef`` to ``objectName``, with no deprecated alias: the
 endpoint answered ``403`` in every deployed environment at the time, so no live consumer can depend on the old name, and the
 two documentation files that described it disagreed about its format.
 
-Four things are locked here:
+Three things are locked here:
 
 * the view reads ``objectName`` -- the designation reaches the lookup under
-  that name and no other (AE17, implementation side);
-* ``docs/api/openapi.json`` names the same parameter, so the documented
-  contract and the implemented one cannot drift apart without a failure here
-  (AE17, documentation side);
-* a by-name failure answers with the JSON error envelope and the failure's own
-  status rather than an HTML error page (AE7);
-* the retired name is not silently accepted -- a request carrying only
-  ``oscRef`` is refused as a missing parameter by the real service.
+  that name and no other (AE17, implementation side; the documentation side
+  is checked against the served OpenAPI document in
+  ``test_openapi_document.py``);
+* a by-name failure answers with the contract's JSON error body and the
+  failure's own status rather than an HTML error page (AE7);
+* the retired name is not silently accepted -- a request carrying ``oscRef``
+  is refused by name.
 
-Three further tests cover what the by-name path answers with on failure: the
-``409`` ambiguous-designation body carries the matching objects as a list
-rather than only inside the message, and ``docs/api/openapi.json`` documents
-every status ``POST /process`` can return along with that ``409`` body shape.
+A further test covers the ``409`` ambiguous-designation body, which carries
+the matching objects as a list rather than only inside the message.
 
 A guard scan then proves no file under ``docs/api/`` or ``docs/guides/``
 mentions the retired name or the ``osc-`` prefixed identifier format its error
 guidance described. ``docs/plans/`` and ``docs/brainstorms/`` are excluded:
 the planning artefacts legitimately discuss the retirement.
 
-**The two documentation checks are skipped when the ``docs/`` tree is not
+**The documentation scan is skipped when the ``docs/`` tree is not
 reachable.** The suite normally runs inside the app container, whose image is
 built from ``app/`` and which bind-mounts only ``app/`` -- the repository's
 ``docs/`` directory is not present there. The checks therefore bind the
@@ -67,37 +64,32 @@ RETIRED_FORMAT_PATTERN = re.compile(r"osc-", re.IGNORECASE)
 #: Documentation trees the guard scans, relative to the repository root.
 GUARDED_DOC_DIRS = ("docs/api", "docs/guides")
 
-#: The schema file whose parameter name must match the one the view reads.
-OPENAPI_RELPATH = "docs/api/openapi.json"
+#: A directory that exists only in a full checkout, not in the app image.
+DOCS_MARKER_RELPATH = "docs/api"
 
 #: The keys every entry in the 409 response's ``objects`` list carries. A bare
 #: designation asks someone to pick between things they cannot tell apart, so
 #: the type and redshift travel with it.
 AMBIGUOUS_OBJECT_KEYS = {"designation", "object_type", "redshift"}
 
-#: The statuses POST /process can answer with, each of which the schema file
-#: must document. The by-name path contributes 404, 409, 422 and 502; three
-#: distinct failure-class families deliberately carry distinct statuses.
-PROCESS_STATUSES = ("200", "400", "403", "404", "409", "422", "500", "502")
-
 
 def _find_repo_root() -> Optional[Path]:
     """Locate the repository root by its documentation tree.
 
     Returns:
-        The first ancestor directory that holds :data:`OPENAPI_RELPATH`, or
+        The first ancestor directory that holds :data:`DOCS_MARKER_RELPATH`, or
         ``None`` when no ancestor does -- which is the case inside the app
         container, where only ``app/`` is present.
     """
     for candidate in Path(__file__).resolve().parents:
-        if (candidate / OPENAPI_RELPATH).is_file():
+        if (candidate / DOCS_MARKER_RELPATH).is_dir():
             return candidate
     return None
 
 
 REPO_ROOT = _find_repo_root()
 DOCS_SKIP_REASON = (
-    f"{OPENAPI_RELPATH} is not reachable from {Path(__file__).resolve()}; "
+    f"{DOCS_MARKER_RELPATH} is not reachable from {Path(__file__).resolve()}; "
     "the documentation tree is not present in the app container"
 )
 
@@ -198,21 +190,6 @@ class ObjectParameterContractTests(SimpleTestCase):
             "2002er",
         )
 
-    @unittest.skipIf(REPO_ROOT is None, DOCS_SKIP_REASON)
-    def test_schema_file_names_the_parameter_the_view_reads(self) -> None:
-        """AE17: the schema file's parameter is the one the view reads.
-
-        Renaming it on either side alone breaks this pair: the view-side test
-        above fails if the view changes, this one if the schema file does.
-        """
-        schema_path = REPO_ROOT / OPENAPI_RELPATH
-        schema_text = schema_path.read_text(encoding="utf-8")
-        described = json.loads(schema_text)["paths"]["/process"]["post"]["requestBody"][
-            "content"
-        ]["multipart/form-data"]["schema"]["properties"]["params"]["description"]
-        self.assertIn(OBJECT_PARAM, described)
-        self.assertNotIn(RETIRED_PARAM, schema_text)
-
     def test_by_name_failure_returns_the_json_error_envelope(self) -> None:
         """AE7: an unreachable source answers in JSON, not as an HTML page."""
         failing = MagicMock(
@@ -264,36 +241,6 @@ class ObjectParameterContractTests(SimpleTestCase):
         self.assertEqual(body["objects"][0]["redshift"], 0.0279)
         self.assertEqual(body["objects"][1]["object_type"], "")
         self.assertIsNone(body["objects"][1]["redshift"])
-
-    @unittest.skipIf(REPO_ROOT is None, DOCS_SKIP_REASON)
-    def test_schema_file_documents_every_process_status(self) -> None:
-        """The schema file documents each status POST /process can answer with.
-
-        The five by-name failure conditions carry five distinct statuses by
-        design; a schema that documents only some of them tells a client to
-        treat the rest as unexpected.
-        """
-        schema_path = REPO_ROOT / OPENAPI_RELPATH
-        documented = json.loads(schema_path.read_text(encoding="utf-8"))["paths"][
-            "/process"
-        ]["post"]["responses"]
-        for status in PROCESS_STATUSES:
-            self.assertIn(status, documented)
-
-    @unittest.skipIf(REPO_ROOT is None, DOCS_SKIP_REASON)
-    def test_schema_file_documents_the_ambiguous_body_shape(self) -> None:
-        """The documented 409 body is the one the view serializes."""
-        schema = json.loads((REPO_ROOT / OPENAPI_RELPATH).read_text(encoding="utf-8"))
-        ref = schema["paths"]["/process"]["post"]["responses"]["409"]["content"][
-            "application/json"
-        ]["schema"]["$ref"]
-        name = ref.rsplit("/", 1)[-1]
-        documented = schema["components"]["schemas"][name]["properties"]
-        self.assertIn("detail", documented)
-        self.assertEqual(
-            set(documented["objects"]["items"]["properties"]),
-            AMBIGUOUS_OBJECT_KEYS,
-        )
 
     def test_retired_parameter_is_not_accepted(self) -> None:
         """The old name is refused by name, not read as a designation.

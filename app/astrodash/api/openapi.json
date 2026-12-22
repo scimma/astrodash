@@ -1,0 +1,947 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "AstroDash API",
+    "version": "{{service_version}}",
+    "description": "Classify supernova spectra with machine-learning models, and estimate their redshift.\n\nRefusals and errors on the classification, redshift, batch and model-management routes follow the SCiMMA agent response contract, version {{contract_version}} (https://github.com/scimma/agent-response-contract): a JSON object with a fixed `code`, a `message`, and `retryable`, plus `param` when one parameter is at fault and `retry_after_seconds` (also sent as `Retry-After`) when a retry can help. The success bodies of POST /process and POST /estimate-redshift are provisional: they will change to carry the contract's caveats and provenance.\n\nLimits on this deployment: {{rate_limit_per_minute}} classification and redshift requests a minute from one network address (counted together; an IPv6 /64 counts as one address), {{max_concurrent}} API classification(s) running at once, and request bodies of at most {{upload_max_bytes}} bytes, which must declare their length.\n\nA spectrum you submit is not stored after its answer is returned. A spectrum fetched by public object name is public data and may be kept.",
+    "x-limits": {
+      "rate_limit_per_minute": "{{rate_limit_per_minute:int}}",
+      "max_concurrent": "{{max_concurrent:int}}",
+      "upload_max_bytes": "{{upload_max_bytes:int}}"
+    }
+  },
+  "servers": [
+    {
+      "url": "{{server_url}}",
+      "description": "This deployment"
+    }
+  ],
+  "paths": {
+    "/analysis-options": {
+      "get": {
+        "summary": "Get Analysis Options",
+        "description": "Returns available supernova types and age bins for DASH classification.",
+        "operationId": "getAnalysisOptions",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/template-statistics": {
+      "get": {
+        "summary": "Get Template Statistics",
+        "description": "Returns statistics about available DASH templates.",
+        "operationId": "getTemplateStatistics",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/template-spectrum": {
+      "get": {
+        "summary": "Get Template Spectrum",
+        "description": "Returns a DASH template spectrum for a given supernova type and age bin.",
+        "operationId": "getTemplateSpectrum",
+        "parameters": [
+          {
+            "name": "sn_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "Ia"
+            },
+            "description": "Supernova type"
+          },
+          {
+            "name": "age_bin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "2 to 6"
+            },
+            "description": "Age bin classification"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "Wavelength values"
+                    },
+                    "y": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "Flux values"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Template not found"
+          }
+        }
+      }
+    },
+    "/line-list": {
+      "get": {
+        "summary": "Get Line List",
+        "description": "Returns the complete element/ion line list for plotting vertical line markers.",
+        "operationId": "getLineList",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/line-list/elements": {
+      "get": {
+        "summary": "Get Line List Elements",
+        "description": "Returns a list of available chemical element names.",
+        "operationId": "getLineListElements",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "elements": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/line-list/element/{element}": {
+      "get": {
+        "summary": "Get Line List for Element",
+        "description": "Returns wavelengths for a specific chemical element.",
+        "operationId": "getLineListElement",
+        "parameters": [
+          {
+            "name": "element",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Chemical element symbol (e.g., Fe, O, Si)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "element": {
+                      "type": "string"
+                    },
+                    "wavelengths": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Element not found"
+          }
+        }
+      }
+    },
+    "/line-list/filter": {
+      "get": {
+        "summary": "Filter Line List by Wavelength",
+        "description": "Returns spectral lines within a wavelength range.",
+        "operationId": "filterLineList",
+        "parameters": [
+          {
+            "name": "min_wavelength",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number"
+            },
+            "description": "Minimum wavelength in Angstroms"
+          },
+          {
+            "name": "max_wavelength",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number"
+            },
+            "description": "Maximum wavelength in Angstroms"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "min_wavelength": {
+                      "type": "number"
+                    },
+                    "max_wavelength": {
+                      "type": "number"
+                    },
+                    "elements": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "count": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or missing wavelength parameters"
+          }
+        }
+      }
+    },
+    "/process": {
+      "post": {
+        "summary": "Process Spectrum",
+        "description": "Classify one supernova spectrum, sent as a file or named as a public object to fetch from WISeREP. The success body is provisional. Each probability in it is accompanied by `calibration`, which reads `uncalibrated` for every current model; no `reliable` flag is returned.",
+        "operationId": "processSpectrum",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Spectrum data file (.fits, .dat, .txt, .lnw, .csv)"
+                  },
+                  "params": {
+                    "type": "string",
+                    "description": "A JSON object. Must include modelType (one of the active built-in model ids: dash, 1dCNN_z, 1dCNN_noz, latent_z, latent_noz) unless model_id is supplied. Also accepts objectName (a public object to fetch from WISeREP instead of a file, at most 128 characters), smoothing (whole number 0 to 50), minWave and maxWave (numbers, minWave below maxWave), knownZ and calculateRlap (true or false), and zValue (a redshift from 0 to 10). Numbers may be sent as JSON numbers or decimal strings. Any other key is refused by name. 1dCNN_z and latent_z require redshift; 1dCNN_noz and latent_noz do not take redshift as an input."
+                  },
+                  "model_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "User model ID. When present the request uses the user-uploaded model and modelType is not required."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The classification (provisional shape).",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter is missing, malformed, unknown or out of range, or the file could not be read. Codes: `invalid_parameter`, `unsupported_parameter`, `invalid_spectrum`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Classification over the API is switched off on this deployment. Codes: `not_available`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "The method is not supported on this path. Codes: `method_not_allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The designation resolved against WISeREP, but nothing it holds is public, of the object itself, and classifiable. Codes: `no_eligible_spectrum`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The designation matches more than one WISeREP object; objects lists them so a caller can choose. Codes: `ambiguous_designation`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "411": {
+            "description": "The request declares no body length. Codes: `length_required`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is over the byte cap stated in this document's description. Codes: `payload_too_large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Neither a file nor objectName was supplied, or the spectrum cannot be classified as sent or fetched. Codes: `invalid_spectrum`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "This address has used its allowance for the current minute. Codes: `rate_limited`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed; the message is fixed and says nothing about the cause. Codes: `internal_error`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "WISeREP answered, but its listing could not be read in full, so no spectrum was chosen. Codes: `source_incomplete`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service is at capacity, its limit store is unavailable, or WISeREP could not be read. Codes: `busy`, `service_unavailable`, `source_unavailable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/estimate-redshift": {
+      "post": {
+        "summary": "Estimate Redshift",
+        "description": "Estimate the redshift of a spectrum using DASH templates. The success body is provisional.",
+        "operationId": "estimateRedshift",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "sn_type",
+                  "age_bin"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "UTF-8 encoded spectrum data file"
+                  },
+                  "sn_type": {
+                    "type": "string",
+                    "description": "Supernova type"
+                  },
+                  "age_bin": {
+                    "type": "string",
+                    "description": "Age bin classification"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The estimate (provisional shape).",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "description": "A required field is missing. Codes: `invalid_parameter`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Classification over the API is switched off on this deployment. Codes: `not_available`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "The method is not supported on this path. Codes: `method_not_allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "411": {
+            "description": "The request declares no body length. Codes: `length_required`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is over the byte cap stated in this document's description. Codes: `payload_too_large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The file holds no readable spectrum, or no redshift could be estimated for it. Codes: `invalid_spectrum`, `redshift_not_estimated`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "This address has used its allowance for the current minute. Codes: `rate_limited`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed; the message is fixed and says nothing about the cause. Codes: `internal_error`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service is at capacity or its limit store is unavailable. Codes: `busy`, `service_unavailable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/models/upload": {
+      "post": {
+        "summary": "Upload Model",
+        "description": "Not available until sign-in exists: every call is refused with sign_in_required.",
+        "operationId": "uploadModel",
+        "responses": {
+          "401": {
+            "description": "Model management needs a signed-in account, which this service does not offer yet; every call is refused. Codes: `sign_in_required`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "The method is not supported on this path. Codes: `method_not_allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/models": {
+      "get": {
+        "summary": "List Models",
+        "description": "Returns a list of all available user-uploaded models.",
+        "operationId": "listModels",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ModelSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/models/{model_id}": {
+      "get": {
+        "summary": "Get Model Info",
+        "description": "Returns detailed information about a specific model.",
+        "operationId": "getModelInfo",
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Model identifier"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/models/{model_id}/delete": {
+      "delete": {
+        "summary": "Delete Model",
+        "description": "Not available until sign-in exists: every call is refused with sign_in_required.",
+        "operationId": "deleteModel",
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Model identifier"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Model management needs a signed-in account, which this service does not offer yet; every call is refused. Codes: `sign_in_required`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "The method is not supported on this path. Codes: `method_not_allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/models/{model_id}/update": {
+      "put": {
+        "summary": "Update Model",
+        "description": "Not available until sign-in exists: every call is refused with sign_in_required.",
+        "operationId": "updateModel",
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Model identifier"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Model management needs a signed-in account, which this service does not offer yet; every call is refused. Codes: `sign_in_required`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "The method is not supported on this path. Codes: `method_not_allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/models/owner/{owner}": {
+      "get": {
+        "summary": "List Models by Owner",
+        "description": "Returns models owned by a specific user.",
+        "operationId": "listModelsByOwner",
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Owner identifier"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ModelSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/batch-process": {
+      "post": {
+        "summary": "Batch Process",
+        "description": "Not available yet: every call is refused with not_available. Classify spectra one at a time with POST /process.",
+        "operationId": "batchProcess",
+        "responses": {
+          "403": {
+            "description": "Batch classification over the API is not available yet. Codes: `not_available`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "The method is not supported on this path. Codes: `method_not_allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "summary": "OpenAPI document",
+        "description": "This document, describing the routes and limits of the deployment that serves it. No sign-in is needed.",
+        "operationId": "openapiDocument",
+        "responses": {
+          "200": {
+            "description": "The OpenAPI document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "description": "The error body of the reference-data GET routes: one human-readable message.",
+        "properties": {
+          "detail": {
+            "type": "string"
+          }
+        }
+      },
+      "ModelSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "model_filename": {
+            "type": "string"
+          },
+          "class_mapping": {
+            "type": "object"
+          },
+          "input_shape": {
+            "type": "array"
+          },
+          "meta": {
+            "type": "object"
+          }
+        }
+      },
+      "ContractError": {
+        "type": "object",
+        "description": "A refusal or error, in the SCiMMA agent response contract's shape.",
+        "required": [
+          "code",
+          "message",
+          "retryable"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "{{codes}}"
+            ],
+            "description": "{{code_descriptions}}"
+          },
+          "message": {
+            "type": "string",
+            "description": "A reason a person can read; do not parse it."
+          },
+          "retryable": {
+            "type": "boolean",
+            "description": "Whether the same request can succeed later without change."
+          },
+          "param": {
+            "type": "string",
+            "description": "The one request parameter at fault, e.g. params.modelType."
+          },
+          "retry_after_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Whole seconds to wait; equal to the Retry-After header."
+          },
+          "objects": {
+            "type": "array",
+            "description": "The distinct objects the designation matched, in the order WISeREP's export listed them",
+            "items": {
+              "type": "object",
+              "properties": {
+                "designation": {
+                  "type": "string",
+                  "description": "The designation as WISeREP spells it, e.g. 'SN 2002ea'"
+                },
+                "object_type": {
+                  "type": "string",
+                  "description": "WISeREP's object type, e.g. 'SN Ia'; empty when WISeREP records none"
+                },
+                "redshift": {
+                  "type": "number",
+                  "nullable": true,
+                  "description": "The recorded redshift, or null when WISeREP records none"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
