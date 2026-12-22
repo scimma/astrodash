@@ -14,12 +14,15 @@ from __future__ import annotations
 import ipaddress
 import logging
 import math
+import secrets
 import time
 from functools import wraps
 from typing import Any, Callable
 
 from django.core.cache import cache
+from django.core.exceptions import BadRequest, SuspiciousOperation
 from django.http import HttpRequest, HttpResponse
+from django.http.multipartparser import MultiPartParserError
 from django.utils.crypto import salted_hmac
 
 from astrodash.api import contract
@@ -134,10 +137,13 @@ class SlotLeases:
             for i in range(max(1, settings.api_max_concurrent))
         ]
         self.held: list[str] = []
+        # Each lease holds this request's own token, so a lease that expired
+        # and was taken by another request is never released on its behalf.
+        self.token = secrets.token_hex(16)
 
     def _take_one(self, keys: list[str]) -> bool:
         for key in keys:
-            if cache.add(key, 1, self.timeout):
+            if cache.add(key, self.token, self.timeout):
                 self.held.append(key)
                 return True
         return False
@@ -161,7 +167,8 @@ class SlotLeases:
         held, self.held = self.held, []
         for key in held:
             try:
-                cache.delete(key)
+                if cache.get(key) == self.token:
+                    cache.delete(key)
             except Exception as exc:  # noqa: BLE001 - leases expire on their own
                 logger.warning("API slot not released: %s", type(exc).__name__)
 
@@ -255,7 +262,14 @@ def _parse_under_cap(request: HttpRequest, limits: UploadLimits) -> ApiError | N
     """
     handler = CappedMemoryUploadHandler(request, limits)
     request.upload_handlers = [handler]
-    request.POST  # noqa: B018 - parsing happens here, under the cap
+    try:
+        request.POST  # noqa: B018 - parsing happens here, under the cap
+    except (MultiPartParserError, BadRequest, SuspiciousOperation):
+        return ApiError(
+            contract.INVALID_PARAMETER,
+            "The request body could not be read as multipart form data.",
+            status=400,
+        )
     if not getattr(request, REFUSAL_ATTRIBUTE, None):
         return None
     if handler.files > limits.max_files:

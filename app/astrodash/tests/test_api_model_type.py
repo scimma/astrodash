@@ -289,7 +289,7 @@ class ClassifyModelTypeContractTests(SimpleTestCase):
         resp, classification_svc = self._post_with_services(
             {
                 "params": '{"modelType": "dash"}',
-                "model_id": "abc-123",
+                "model_id": "0f8c6a52-3d1e-4b7a-9c2f-5e4d3b2a1c0f",
                 "_expected_model_type": "user_uploaded",
             }
         )
@@ -297,5 +297,7 @@ class ClassifyModelTypeContractTests(SimpleTestCase):
         classification_svc.classify_spectrum.assert_called_once()
         kwargs = classification_svc.classify_spectrum.call_args.kwargs
         self.assertEqual(kwargs["model_type"], "user_uploaded")
-        self.assertEqual(kwargs["user_model_id"], "abc-123")
+        self.assertEqual(
+            kwargs["user_model_id"], "0f8c6a52-3d1e-4b7a-9c2f-5e4d3b2a1c0f"
+        )
         self.assertEqual(resp.json()["model_type"], "user_uploaded")

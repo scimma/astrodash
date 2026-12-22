@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from functools import wraps
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -277,6 +278,16 @@ def process_spectrum(request):
     """Classify one spectrum."""
     params = contract.parse_classify_params(request.POST.get("params"))
     model_id = request.POST.get("model_id")
+    if model_id:
+        try:
+            model_id = str(uuid.UUID(model_id))
+        except ValueError:
+            raise ApiError(
+                contract.INVALID_PARAMETER,
+                "model_id must be a model id (a UUID).",
+                status=400,
+                param="model_id",
+            ) from None
     uploaded_file = request.FILES.get("file")
     model_type = _resolve_model_type(params, model_id)
     object_name = params.get("objectName")
@@ -386,6 +397,17 @@ def estimate_redshift(request):
     result = async_to_sync(redshift_service.estimate_redshift_from_spectrum)(
         x_vals, y_vals, sn_type, age_bin, model_type="dash"
     )
+    outcome = result.pop("outcome", None)
+    if outcome == "no_templates":
+        raise ApiError(
+            contract.INVALID_PARAMETER,
+            "No DASH templates exist for this sn_type and age_bin; see "
+            "/analysis-options for the valid values.",
+            status=400,
+            param="sn_type",
+        )
+    if outcome == "error":
+        raise ApiError(contract.INTERNAL_ERROR, contract.INTERNAL_MESSAGE, status=500)
     if result.get("estimated_redshift") is None:
         raise ApiError(
             contract.REDSHIFT_NOT_ESTIMATED,

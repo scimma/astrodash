@@ -37,9 +37,12 @@
     A spectrum you upload, on these pages or through the API, is not stored
     once its classification has been returned. On the classify page, the
     uploaded file and the spectrum read from it are held in the web server's
-    memory for up to an hour so that you can re-run the classification with
-    other settings without uploading again; they are then discarded, and are
-    never written to the database or a backup. The values computed from your
+    memory so that you can re-run the classification with other settings
+    without uploading again. After an hour they can no longer be used, and
+    they are removed from memory when you start another classification, when
+    the space is needed, or when the web server restarts, whichever comes
+    first.
+    They are never written to the database or a backup. The values computed from your
     upload, such as the results shown, are kept with your session for its two
     weeks. A spectrum AstroDash fetches by name from WISeREP is public data and
     may be kept.

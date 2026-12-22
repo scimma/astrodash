@@ -301,7 +301,7 @@
             }
           },
           "400": {
-            "description": "A parameter is missing, malformed, unknown or out of range, or the file could not be read. Codes: `invalid_parameter`, `unsupported_parameter`, `invalid_spectrum`.",
+            "description": "A parameter is missing, malformed, unknown or out of range, or the file could not be read. Also a multipart body that cannot be parsed. Codes: `invalid_parameter`, `unsupported_parameter`, `invalid_spectrum`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -471,11 +471,11 @@
                   },
                   "sn_type": {
                     "type": "string",
-                    "description": "Supernova type"
+                    "description": "Supernova type, one of the types GET /analysis-options lists."
                   },
                   "age_bin": {
                     "type": "string",
-                    "description": "Age bin classification"
+                    "description": "Age bin, one of the bins GET /analysis-options lists for the type, e.g. '2 to 6'."
                   }
                 }
               }
@@ -492,7 +492,7 @@
             }
           },
           "400": {
-            "description": "A required field is missing. Codes: `invalid_parameter`.",
+            "description": "A required field is missing, or no DASH templates exist for this sn_type and age_bin. Also a multipart body that cannot be parsed. Codes: `invalid_parameter`.",
             "content": {
               "application/json": {
                 "schema": {
