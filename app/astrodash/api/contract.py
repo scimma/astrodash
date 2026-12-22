@@ -283,6 +283,11 @@ MAX_NAME_LENGTH = 128
 MAX_MODEL_TYPE_LENGTH = 64
 
 
+def _invalid(name: str, message: str) -> ApiError:
+    """The refusal for a bad ``params`` value, naming the key."""
+    return ApiError(INVALID_PARAMETER, message, status=400, param=f"params.{name}")
+
+
 def _as_number(value: Any) -> float | None:
     """Read a JSON number, or a decimal string, as a finite float."""
     if isinstance(value, bool):
@@ -301,54 +306,29 @@ def _as_number(value: Any) -> float | None:
 
 def _check_string(name: str, value: Any, limit: int) -> str:
     if not isinstance(value, str) or not value.strip():
-        raise ApiError(
-            INVALID_PARAMETER,
-            f"{name} must be a non-empty string.",
-            status=400,
-            param=f"params.{name}",
-        )
+        raise _invalid(name, f"{name} must be a non-empty string.")
     if len(value) > limit:
-        raise ApiError(
-            INVALID_PARAMETER,
-            f"{name} must be at most {limit} characters.",
-            status=400,
-            param=f"params.{name}",
-        )
+        raise _invalid(name, f"{name} must be at most {limit} characters.")
     return value
 
 
 def _check_number(name: str, value: Any, low: float, high: float) -> float:
     number = _as_number(value)
     if number is None or not low <= number <= high:
-        raise ApiError(
-            INVALID_PARAMETER,
-            f"{name} must be a number from {low:g} to {high:g}.",
-            status=400,
-            param=f"params.{name}",
-        )
+        raise _invalid(name, f"{name} must be a number from {low:g} to {high:g}.")
     return number
 
 
 def _check_bool(name: str, value: Any) -> bool:
     if not isinstance(value, bool):
-        raise ApiError(
-            INVALID_PARAMETER,
-            f"{name} must be true or false.",
-            status=400,
-            param=f"params.{name}",
-        )
+        raise _invalid(name, f"{name} must be true or false.")
     return value
 
 
 def _check_smoothing(name: str, value: Any) -> int:
     number = _as_number(value)
     if number is None or not number.is_integer() or not 0 <= number <= 50:
-        raise ApiError(
-            INVALID_PARAMETER,
-            f"{name} must be a whole number from 0 to 50.",
-            status=400,
-            param=f"params.{name}",
-        )
+        raise _invalid(name, f"{name} must be a whole number from 0 to 50.")
     return int(number)
 
 
@@ -414,10 +394,5 @@ def parse_classify_params(raw: str | None) -> dict[str, Any]:
     }
     if "minWave" in checked and "maxWave" in checked:
         if checked["minWave"] >= checked["maxWave"]:
-            raise ApiError(
-                INVALID_PARAMETER,
-                "minWave must be less than maxWave.",
-                status=400,
-                param="params.minWave",
-            )
+            raise _invalid("minWave", "minWave must be less than maxWave.")
     return checked

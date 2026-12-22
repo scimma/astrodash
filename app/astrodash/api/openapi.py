@@ -9,7 +9,6 @@ and the contract's error codes.
 
 from __future__ import annotations
 
-import copy
 import functools
 import json
 from pathlib import Path
@@ -75,7 +74,7 @@ def build_document(request: HttpRequest) -> dict[str, Any]:
             for code, text in sorted(contract.CODE_DESCRIPTIONS.items())
         ),
     }
-    return _fill(copy.deepcopy(_template()), values)
+    return _fill(_template(), values)
 
 
 @require_GET

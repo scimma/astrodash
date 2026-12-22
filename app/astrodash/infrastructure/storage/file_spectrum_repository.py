@@ -132,7 +132,6 @@ class FileSpectrumRepository(SpectrumRepository):
             # Create spectrum object
             spectrum_obj = Spectrum(x=list(wavelength), y=list(flux), file_name=filename)
 
-            # Validate before returning
             try:
                 validate_spectrum(spectrum_obj.x, spectrum_obj.y, spectrum_obj.redshift)
             except Exception as e:

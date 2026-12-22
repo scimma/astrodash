@@ -127,7 +127,6 @@ class ContractShapeTests(SimpleTestCase):
         self.assertRefusal(response, 404, "not_found")
 
     def test_a_model_upload_is_refused_as_needing_sign_in(self):
-        """Covers AE2."""
         response = self.client.post(reverse("astrodash_api:upload_model"))
         body = self.assertRefusal(response, 401, "sign_in_required")
         self.assertEqual(set(body), CONTRACT_MEMBERS)

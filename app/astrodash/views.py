@@ -101,6 +101,19 @@ def _contract_failure(exc: Exception) -> JsonResponse:
     return error_response(contract.from_exception(exc))
 
 
+def contract_failures(view_func):
+    """Answer any failure of ``view_func`` in the contract shape."""
+
+    @wraps(view_func)
+    def wrapper(request, *args, **kwargs):
+        try:
+            return view_func(request, *args, **kwargs)
+        except Exception as exc:  # noqa: BLE001 - every failure answers in the contract
+            return _contract_failure(exc)
+
+    return wrapper
+
+
 def api_not_found(request, path: str = ""):
     """Answer an unknown path under the API prefix in the contract shape."""
     return error_response(
@@ -259,15 +272,9 @@ def line_list_filter(request):
 @csrf_exempt
 @contract_methods(["POST"])
 @classification_guard
+@contract_failures
 def process_spectrum(request):
-    try:
-        return _process_spectrum(request)
-    except Exception as exc:  # noqa: BLE001 - every failure answers in the contract
-        return _contract_failure(exc)
-
-
-def _process_spectrum(request):
-    """Classify one spectrum, raising on any refusal or failure."""
+    """Classify one spectrum."""
     params = contract.parse_classify_params(request.POST.get("params"))
     model_id = request.POST.get("model_id")
     uploaded_file = request.FILES.get("file")
@@ -327,15 +334,9 @@ def _process_spectrum(request):
 @csrf_exempt
 @contract_methods(["POST"])
 @classification_guard
+@contract_failures
 def estimate_redshift(request):
-    try:
-        return _estimate_redshift(request)
-    except Exception as exc:  # noqa: BLE001 - every failure answers in the contract
-        return _contract_failure(exc)
-
-
-def _estimate_redshift(request):
-    """Estimate one spectrum's redshift, raising on any refusal or failure."""
+    """Estimate one spectrum's redshift."""
     file_obj = request.FILES.get("file")
     sn_type = request.POST.get("sn_type")
     age_bin = request.POST.get("age_bin")

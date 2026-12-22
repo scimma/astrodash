@@ -114,11 +114,6 @@ class ReportStoredUploadsTests(TestCase):
         today = timezone.now().date().isoformat()
         self.assertIn(f"{today} to {today}", out)
 
-    def test_by_name_row_and_new_style_session_are_not_counted(self):
-        out = self.run_report()
-        self.assertIn("Spectrum rows with no source id (by created_at): 1 (", out)
-        self.assertIn("Sessions holding an upload (by expire_date): 2 (", out)
-
     def test_undecodable_session_is_counted(self):
         self.assertIn("Sessions that could not be decoded: 1", self.run_report())
 

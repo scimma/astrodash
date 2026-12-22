@@ -88,7 +88,6 @@ class ProjectionTests(SimpleTestCase):
             )
 
     def test_every_classification_says_its_probability_is_uncalibrated(self):
-        """Covers AE5."""
         for result, model in (
             (DASH_RESULT, "dash"),
             (ONED_CNN_RESULT, "1dCNN_z"),

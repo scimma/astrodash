@@ -36,7 +36,6 @@ class RateLimitTests(SimpleTestCase):
         return self.client.post(CLASSIFY, data=data, REMOTE_ADDR=address)
 
     def test_a_caller_at_its_limit_is_refused_with_a_retry_time(self):
-        """Covers AE1."""
         with classification_open(), limit(), at(
             MINUTE_START + 20
         ), ClassifyServices() as s:

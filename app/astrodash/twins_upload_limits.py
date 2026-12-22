@@ -77,12 +77,13 @@ class UploadLimits:
         )
 
 
-def _megabytes(n: int) -> str:
+def megabytes(n: int) -> str:
+    """Format a byte count as megabytes, as the limit messages state them."""
     return f"{n / (1024 * 1024):g} MB"
 
 
 def _request_too_large(limits: UploadLimits) -> str:
-    return f"Uploads are limited to {_megabytes(limits.max_request_bytes)} per request"
+    return f"Uploads are limited to {megabytes(limits.max_request_bytes)} per request"
 
 
 def declared_length_refusal(request: Any, limits: UploadLimits) -> str | None:
@@ -160,7 +161,7 @@ class _Budget:
         self.used += n
         if self.used > self.limit:
             raise UploadRefused(
-                f"Uploads are limited to {_megabytes(self.limit)} of spectra per request, "
+                f"Uploads are limited to {megabytes(self.limit)} of spectra per request, "
                 "after unzipping"
             )
 

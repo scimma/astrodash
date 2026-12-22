@@ -31,6 +31,7 @@ from astrodash.twins_upload_limits import (
     REFUSAL_ATTRIBUTE,
     CappedMemoryUploadHandler,
     UploadLimits,
+    megabytes,
     site_slot_keys,
 )
 
@@ -194,10 +195,6 @@ def _closed() -> ApiError:
     )
 
 
-def _megabytes(n: int) -> str:
-    return f"{n / (1024 * 1024):g} MB"
-
-
 def api_upload_limits() -> UploadLimits:
     """The byte limits one API classification request must stay within.
 
@@ -241,7 +238,7 @@ def _declared_length_refusal(request: HttpRequest, cap: int) -> ApiError | None:
 def _too_large(cap: int) -> ApiError:
     return ApiError(
         contract.PAYLOAD_TOO_LARGE,
-        f"API classification requests are limited to {_megabytes(cap)} "
+        f"API classification requests are limited to {megabytes(cap)} "
         f"({cap} bytes).",
         status=413,
     )

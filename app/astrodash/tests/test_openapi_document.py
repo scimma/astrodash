@@ -11,6 +11,7 @@ import re
 from unittest import mock
 
 import jsonschema
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, override_settings
 from django.urls import URLPattern, URLResolver, get_resolver, reverse
@@ -149,7 +150,7 @@ class DocumentedProcessTests(SimpleTestCase):
         return self.client.get(DOCUMENT).json()["paths"]["/process"]["post"]
 
     def test_the_params_description_names_the_parameter_the_view_reads(self):
-        """AE17: renaming it on either side alone breaks this check."""
+        """Renaming the parameter on either side alone breaks this check."""
         described = self.process()["requestBody"]["content"]["multipart/form-data"][
             "schema"
         ]["properties"]["params"]["description"]
@@ -224,10 +225,9 @@ class RefusalsMatchTheErrorSchemaTests(SimpleTestCase):
         with classification_open(), ClassifyServices():
             with mock.patch.dict(os.environ, {"ASTRODASH_API_UPLOAD_MAX_BYTES": "10"}):
                 self.assertMatchesSchema(self.classify(), 413)
-            with mock.patch(
-                "astrodash.api.guard.SlotLeases.acquire", return_value=guard._busy()
-            ):
-                self.assertMatchesSchema(self.classify(), 503)
+            cache.add(f"{guard.API_SLOT_KEY_PREFIX}0", 1, 60)
+            self.assertMatchesSchema(self.classify(), 503)
+            cache.delete(f"{guard.API_SLOT_KEY_PREFIX}0")
             with mock.patch.dict(
                 os.environ, {"ASTRODASH_API_RATE_LIMIT_PER_MINUTE": "1"}
             ):

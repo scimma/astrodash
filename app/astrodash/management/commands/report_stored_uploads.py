@@ -10,22 +10,20 @@ designation or any content.
 """
 
 import json
-import logging
 import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Optional
 
 from django.conf import settings as django_settings
 from django.contrib.sessions.models import Session
 from django.core.management.base import BaseCommand
 from django.db import connection, transaction
+from django.db.models import Q
 
 from astrodash.config.settings import get_settings
 from astrodash.models import SpectrumRecord
-
-logger = logging.getLogger(__name__)
 
 MANIFEST_PATH = Path(django_settings.BASE_DIR) / "entrypoints" / "astrodash-data.json"
 SPECTRA_SUBDIR = "spectra"
@@ -134,8 +132,9 @@ def _scan_rows() -> Tally:
     """
     tally = Tally()
     rows = (
-        SpectrumRecord.objects.filter(source_spectrum_id__isnull=True)
-        | SpectrumRecord.objects.filter(source_spectrum_id="")
+        SpectrumRecord.objects.filter(
+            Q(source_spectrum_id__isnull=True) | Q(source_spectrum_id="")
+        )
     ).only("x", "y", "created_at")
     for row in rows.iterator(chunk_size=200):
         size = len(json.dumps(row.x)) + len(json.dumps(row.y))
