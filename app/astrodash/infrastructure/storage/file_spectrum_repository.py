@@ -332,13 +332,18 @@ class FileSpectrumRepository(SpectrumRepository):
             from astropy.io import fits
             import numpy as np
 
+            from astrodash.upload_preflight import check_fits_decoded_size
+
             if hasattr(file_obj, 'read'):
                 file_obj.seek(0)
-                hdul = fits.open(file_obj)
-            else:
-                hdul = fits.open(file_obj)
+            # No memory mapping, and the declared decoded size is checked
+            # before any HDU's data is read.
+            hdul = fits.open(file_obj, memmap=False)
 
             try:
+                check_fits_decoded_size(
+                    hdul, limit=self.config.spectrum_file_max_decoded_bytes
+                )
                 spectrum_data = None
                 wavelength = None
                 flux = None

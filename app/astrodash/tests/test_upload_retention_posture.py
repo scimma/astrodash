@@ -109,7 +109,11 @@ class ReaderOutputTests(SimpleTestCase):
             "sample.fits": _fits(),
         }
         with TemporaryDirectory() as tmp:
-            repo = FileSpectrumRepository(config=SimpleNamespace(storage_dir=tmp))
+            repo = FileSpectrumRepository(
+                config=SimpleNamespace(
+                    storage_dir=tmp, spectrum_file_max_decoded_bytes=16 * 1024 * 1024
+                )
+            )
             for name, payload in cases.items():
                 with self.subTest(file=name):
                     spectrum = repo.get_from_file(SimpleUploadedFile(name, payload))
@@ -131,7 +135,10 @@ class UploadPostureTests(TransactionTestCase):
         self.storage_dir = self._tmp.name
         self.spectrum_service = SpectrumService(
             file_repo=FileSpectrumRepository(
-                config=SimpleNamespace(storage_dir=self.storage_dir)
+                config=SimpleNamespace(
+                    storage_dir=self.storage_dir,
+                    spectrum_file_max_decoded_bytes=16 * 1024 * 1024,
+                )
             ),
             wiserep_repo=MagicMock(),
             db_repo=DjangoSpectrumRepository(),

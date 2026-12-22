@@ -102,7 +102,7 @@ def _is_number(v: str) -> bool:
         return False
 
 
-def check_fits_decoded_size(hdul) -> None:
+def check_fits_decoded_size(hdul, limit: int | None = None) -> None:
     """Refuse a FITS file whose decoded data would exceed the per-file limit.
 
     A FITS header declares the size of its data, and a tile-compressed image
@@ -111,6 +111,8 @@ def check_fits_decoded_size(hdul) -> None:
 
     Args:
         hdul: The opened HDU list; no ``.data`` has been accessed.
+        limit: The most decoded bytes allowed; the twins upload per-file
+            limit when omitted.
 
     Raises:
         ValueError: For a tile-compressed image, or when the declared data of
@@ -119,7 +121,8 @@ def check_fits_decoded_size(hdul) -> None:
     from astropy.io import fits
     from astrodash.config.settings import get_settings
 
-    limit = get_settings().twins_upload_max_file_bytes
+    if limit is None:
+        limit = get_settings().twins_upload_max_file_bytes
     total = 0
     for hdu in hdul:
         if isinstance(hdu, fits.CompImageHDU):

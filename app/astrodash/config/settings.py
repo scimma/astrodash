@@ -185,6 +185,9 @@ class Settings(BaseSettings):
     api_max_concurrent: int = Field(1)
     # Largest request body an API classification reads, in bytes.
     api_upload_max_bytes: int = Field(4 * 1024 * 1024)
+    # Most data a FITS spectrum may declare once decoded, checked before any
+    # of it is read: a small tile-compressed file can expand to gigabytes.
+    spectrum_file_max_decoded_bytes: int = Field(16 * 1024 * 1024)
     # Seconds a caller refused as busy is told to wait.
     api_busy_retry_after_seconds: int = Field(30)
     # How long a classification's slots are held at most: just past the

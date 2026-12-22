@@ -414,7 +414,6 @@ class SpectrumService:
     async def get_spectrum_from_file(self, file: Any) -> Spectrum:
         logger.debug(f"Getting spectrum from file: {getattr(file, 'name', getattr(file, 'filename', 'unknown'))}")
         spectrum = await run_non_db_work(self.file_repo.get_from_file, file)
-        logger.debug(f"Repository returned spectrum: {spectrum}")
 
         if not spectrum:
             logger.error("Repository returned None spectrum")
