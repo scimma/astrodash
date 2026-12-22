@@ -121,18 +121,25 @@ class ProjectionTests(SimpleTestCase):
 
 
 class WebPageMarkerTests(ui.ClassifyEventTestCase):
+    """The page's reliability column, for a model that needs no template file."""
+
+    MODEL = "1dCNN_noz"
+
+    def setUp(self):
+        self.select_model(self.MODEL)
+
     def test_the_web_classify_page_still_shows_its_reliability_marker(self):
-        patches = ui.classify_services(ui.upload_spectrum())
-        result = copy.deepcopy(DASH_RESULT)
+        patches = ui.classify_services(ui.upload_spectrum(), self.MODEL)
+        result = copy.deepcopy(ONED_CNN_RESULT)
         patches[2] = mock.patch(
             "astrodash.ui_views.get_classification_service",
             return_value=mock.MagicMock(
                 classify_spectrum=mock.AsyncMock(
-                    return_value=mock.MagicMock(model_type="dash", results=result)
+                    return_value=mock.MagicMock(model_type=self.MODEL, results=result)
                 )
             ),
         )
-        data = ui.classify_post("dash")
+        data = ui.classify_post(self.MODEL)
         data.pop("supernova_name")
         data["file"] = ui.spectrum_file()
         for patcher in patches:

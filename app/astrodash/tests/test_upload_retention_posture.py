@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from asgiref.sync import async_to_sync
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import SimpleTestCase, TransactionTestCase
+from django.test import SimpleTestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
 from astrodash.domain.services.batch_processing_service import (
@@ -31,7 +31,7 @@ from astrodash.infrastructure.storage.file_spectrum_repository import (
     FileSpectrumRepository,
 )
 from astrodash.models import SpectrumRecord
-from astrodash.tests.api_fixtures import classification_open
+from astrodash.tests.api_fixtures import classification_open, fresh_caches
 
 WAVELENGTHS = [4000.0 + 100.0 * i for i in range(51)]
 FLUXES = [1.0 + 0.01 * i for i in range(51)]
@@ -125,6 +125,7 @@ class ReaderOutputTests(SimpleTestCase):
             self.assertEqual(_stored_files(tmp), [])
 
 
+@override_settings(CACHES=fresh_caches())
 class UploadPostureTests(TransactionTestCase):
     """No entry point that reads an upload stores it."""
 
