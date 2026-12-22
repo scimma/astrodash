@@ -10,6 +10,7 @@ from pydantic_settings.sources import SettingsError
 from astrodash.api import contract
 from astrodash.api.contract import ApiError, error_response
 from astrodash.api.guard import classification_guard
+from astrodash.api.projection import project_classification
 from astrodash.config.logging import get_logger
 from astrodash.core.usage import events as usage_events
 from astrodash.core.exceptions import (
@@ -298,7 +299,9 @@ def _process_spectrum(request):
             "y": processed.y,
             "redshift": processed.redshift,
         },
-        "classification": sanitize_for_json(classification.results),
+        "classification": project_classification(
+            sanitize_for_json(classification.results), classification.model_type
+        ),
         "model_type": classification.model_type,
         "model_id": model_id,
     }
