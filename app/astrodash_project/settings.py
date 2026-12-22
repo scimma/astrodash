@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/3.2/ref/settings/
 """
 import os
+import tempfile
 from pathlib import Path
 
 
@@ -205,7 +206,22 @@ CACHES = {
     'default': {
         "BACKEND": "django.core.cache.backends.redis.RedisCache",
         "LOCATION": f"{REDIS_OR_SENTINEL}://{REDIS_SERVICE}:{REDIS_PORT}",
-    }
+    },
+    # The classify page's re-run copy of an upload (the file and its processed
+    # arrays). Kept apart from "default" so nothing a caller submits reaches
+    # Postgres, a backup, or Redis, where a flood of copies could push out the
+    # limiter's state. In the clusters the directory is a size-capped
+    # memory-backed volume the gunicorn workers share; elsewhere it is a
+    # temporary directory. Expiry and the size cap are set per write from
+    # ASTRODASH_UPLOAD_COPY_TTL_SECONDS and ASTRODASH_UPLOAD_COPY_MAX_BYTES.
+    "upload_copies": {
+        "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+        "LOCATION": os.environ.get("ASTRODASH_UPLOAD_COPY_CACHE_DIR")
+        or os.path.join(tempfile.gettempdir(), "astrodash-upload-copies"),
+        # Each upload takes two entries (the file and its arrays). Culling past
+        # 64 keeps the copies of up to 2 MB well inside the 256Mi volume.
+        "OPTIONS": {"MAX_ENTRIES": 64},
+    },
 }
 
 CRISPY_TEMPLATE_PACK = "bootstrap4"

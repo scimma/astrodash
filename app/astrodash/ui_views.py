@@ -18,7 +18,7 @@ from django.urls import reverse
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from astrodash.forms import (
     ClassifyForm,
@@ -93,11 +93,118 @@ from bokeh.plotting import figure
 from bokeh.models import ColumnDataSource, HoverTool, Span, Label
 import json
 import re
-import base64
 import hashlib
+import secrets
+from django.core.cache import caches
 from django.core.files.uploadedfile import SimpleUploadedFile
 
 logger = get_logger(__name__)
+
+# The classify page's re-run copy of an upload -- the file and the processed
+# arrays -- is held only in this cache, never in the session, which is a
+# Postgres row the nightly dump includes. The session keeps a random key to
+# each entry (and the file's name and type), under the ``classify_`` prefix so
+# a model-scope teardown sweeps the keys with every other classify artifact.
+UPLOAD_COPY_CACHE = "upload_copies"
+UPLOADED_FILE_SESSION_KEY = "classify_uploaded_file"
+PROCESSED_COPY_SESSION_KEY = "classify_processed_copy_key"
+# Where the processed arrays were kept before they moved to the cache. Dropped
+# on the next classification so a session written earlier stops carrying them.
+LEGACY_PROCESSED_SESSION_KEY = "classify_processed"
+
+
+def _hold_upload_copy(value: dict) -> Optional[str]:
+    """Store part of an upload's re-run copy in the upload-copy cache.
+
+    A cache that cannot take the write costs only the re-run: the page asks for
+    the file again next time, and the classification in hand still returns.
+
+    Args:
+        value: The entry to store (the file's bytes, or the processed arrays).
+
+    Returns:
+        The random key the entry was stored under, or None when it was not.
+    """
+    key = secrets.token_urlsafe(32)
+    try:
+        caches[UPLOAD_COPY_CACHE].set(
+            key, value, timeout=get_settings().upload_copy_ttl_seconds
+        )
+    except Exception as exc:
+        logger.warning(
+            "Classify: the re-run copy was not cached (%s)", type(exc).__name__
+        )
+        return None
+    return key
+
+
+def _read_upload_copy(key: Any) -> Optional[dict]:
+    """Fetch an entry of an upload's re-run copy.
+
+    Args:
+        key: The key the session holds for the entry.
+
+    Returns:
+        The entry, or None when it has expired, was never stored, or the cache
+        could not be read.
+    """
+    if not isinstance(key, str) or not key:
+        return None
+    try:
+        value = caches[UPLOAD_COPY_CACHE].get(key)
+    except Exception as exc:
+        logger.warning(
+            "Classify: the re-run copy could not be read (%s)", type(exc).__name__
+        )
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _drop_upload_copy(key: Any) -> None:
+    """Delete an entry of an upload's re-run copy, if there is one.
+
+    Args:
+        key: The key the session held for the entry.
+    """
+    if not isinstance(key, str) or not key:
+        return
+    try:
+        caches[UPLOAD_COPY_CACHE].delete(key)
+    except Exception as exc:
+        logger.warning(
+            "Classify: the re-run copy could not be deleted (%s)", type(exc).__name__
+        )
+
+
+def _discard_uploaded_file(session) -> None:
+    """Forget the uploaded file: its session entry and its cached bytes.
+
+    Args:
+        session: The request's session.
+    """
+    held = session.pop(UPLOADED_FILE_SESSION_KEY, None)
+    if isinstance(held, dict):
+        _drop_upload_copy(held.get("key"))
+
+
+def _discard_processed_copy(session) -> None:
+    """Forget the cached processed arrays and the session's key to them.
+
+    Args:
+        session: The request's session.
+    """
+    _drop_upload_copy(session.pop(PROCESSED_COPY_SESSION_KEY, None))
+
+
+def _discard_upload_copies(session) -> None:
+    """Forget the whole re-run copy, as when the classify flow is left.
+
+    Args:
+        session: The request's session.
+    """
+    _discard_uploaded_file(session)
+    _discard_processed_copy(session)
+
 
 # Directory containing logo, favicon, etc. (app/astrodash/static/images/)
 APP_STATIC_IMAGES_DIR = Path(__file__).resolve().parent / "static" / "images"
@@ -454,8 +561,8 @@ def twins_search(request):
         svc = get_twins_search_service()
         result = svc.find_twins(np.array(embedding, dtype=np.float32), k=k)
         data = dict(result)
-        if request.session.get('classify_processed'):
-            stored = request.session['classify_processed']
+        stored = _read_upload_copy(request.session.get(PROCESSED_COPY_SESSION_KEY))
+        if stored:
             data['user_spectrum'] = {
                 'wave': stored.get('x', []),
                 'flux': stored.get('y', []),
@@ -516,6 +623,7 @@ def model_gate(request, token):
         # The model has been published (or left the registry) since the link was
         # minted: there is nothing to gate, so the link becomes an ordinary way
         # in rather than a refusal.
+        _discard_upload_copies(request.session)
         end_scope(request.session)
         if definition is None:
             return HttpResponseRedirect(
@@ -532,6 +640,7 @@ def model_gate(request, token):
             logger.error("Model gate: credential submitted while the gate is unconfigured")
             return render_refusal(request)
         if accepted:
+            _discard_upload_copies(request.session)
             begin_scope(request.session, link)
             logger.info("Model gate: scope established for model_type=%s", link.model_id)
             return HttpResponseRedirect(reverse("astrodash:classify"))
@@ -558,6 +667,7 @@ def end_model_scope(request):
         HttpResponse: A redirect to the public model-selection page.
     """
     was_scoped = live_scope_model_id(request.session) is not None
+    _discard_upload_copies(request.session)
     end_scope(request.session)
     if was_scoped:
         messages.success(request, "Session ended. Choose a model to continue.")
@@ -1146,16 +1256,18 @@ def classify(request):
 
     form_files = request.FILES or None
     injected_cached_file = False
+    injected_source_key = None
     posted_supernova_name = ""
     if request.method == 'POST':
         posted_supernova_name = (request.POST.get('supernova_name') or '').strip()
         posted_file = request.FILES.get('file')
-        cached_file = request.session.get('classify_uploaded_file')
+        cached_file = request.session.get(UPLOADED_FILE_SESSION_KEY)
         # Browsers clear file inputs after submit; if the user submits again with no new
-        # source selected, reuse the previously uploaded file from session.
+        # source selected, reuse the previously uploaded file from the re-run copy.
         if not posted_file and not posted_supernova_name and isinstance(cached_file, dict):
-            try:
-                raw_content = base64.b64decode(cached_file.get('content_b64', ''), validate=True)
+            copy = _read_upload_copy(cached_file.get("key"))
+            raw_content = copy.get("content") if copy else None
+            if isinstance(raw_content, bytes):
                 restored_file = SimpleUploadedFile(
                     name=cached_file.get('name') or 'uploaded_spectrum.dat',
                     content=raw_content,
@@ -1164,9 +1276,11 @@ def classify(request):
                 form_files = request.FILES.copy()
                 form_files['file'] = restored_file
                 injected_cached_file = True
-            except Exception:
-                # If cached file restore fails, continue with original request files.
-                form_files = request.FILES or None
+                injected_source_key = copy.get("source_key")
+            else:
+                # The copy has expired or was lost (a pod restart empties the
+                # cache), so the page asks for the file again.
+                _discard_uploaded_file(request.session)
 
     form = _build_classify_form(
         selected_model_type,
@@ -1212,7 +1326,7 @@ def classify(request):
         # Whether the model that will actually run takes a redshift as an input;
         # a model that declines it renders neither redshift control.
         'show_redshift_controls': takes_redshift_input(selected_model_type),
-        'persisted_file_name': (request.session.get('classify_uploaded_file') or {}).get('name'),
+        'persisted_file_name': (request.session.get(UPLOADED_FILE_SESSION_KEY) or {}).get('name'),
         # The by-name lookup report: the selected spectrum, the epoch control
         # and any refusal. Empty until a by-name lookup has run.
         "spectrum_provenance": {},
@@ -1232,21 +1346,20 @@ def classify(request):
             or bool(request.GET.getlist('overlay_templates'))
         )
         if not has_overlay_qs:
-            request.session.pop('classify_uploaded_file', None)
+            _discard_uploaded_file(request.session)
             request.session.pop('classify_last_params', None)
             request.session.pop('classify_input_source_key', None)
             request.session.pop("classify_spectrum_provenance", None)
             context['persisted_file_name'] = None
 
     # GET with overlay params: re-render plot from session with new overlays (no re-classification)
-    if request.method == 'GET' and request.session.get('classify_processed'):
+    if request.method == "GET" and request.session.get(PROCESSED_COPY_SESSION_KEY):
         overlay_elements_get = request.GET.getlist('overlay_elements')
         overlay_templates_get = request.GET.getlist('overlay_templates')
         overlay_apply_get = request.GET.get('overlay_apply') == '1'
         if overlay_apply_get or overlay_elements_get or overlay_templates_get:
-            stored = request.session['classify_processed']
+            stored = _read_upload_copy(request.session.get(PROCESSED_COPY_SESSION_KEY))
             try:
-                from types import SimpleNamespace
                 processed = SimpleNamespace(x=stored['x'], y=stored['y'])
             except (KeyError, TypeError):
                 processed = None
@@ -1298,7 +1411,7 @@ def classify(request):
                     'overlay_elements': overlay_elements_get,
                     'overlay_templates': overlay_templates_get,
                     'available_elements': available_elements,
-                    'persisted_file_name': (request.session.get('classify_uploaded_file') or {}).get('name'),
+                    'persisted_file_name': (request.session.get(UPLOADED_FILE_SESSION_KEY) or {}).get('name'),
                 })
                 last_params = request.session.get('classify_last_params') or {}
                 if last_params:
@@ -1361,13 +1474,16 @@ def classify(request):
             }
 
             current_source_key = None
+            # Whether this classification keeps a re-run copy at all: a file
+            # over the size cap classifies once and leaves nothing behind.
+            hold_copies = True
             if supernova_name:
                 current_source_key = f"object:{supernova_name.strip().lower()}"
-                # Source switched to object lookup; clear cached uploaded-file payload.
-                request.session.pop('classify_uploaded_file', None)
+                # Source switched to object lookup; discard the uploaded file's copy.
+                _discard_uploaded_file(request.session)
             elif uploaded_file:
                 if injected_cached_file:
-                    current_source_key = (request.session.get('classify_uploaded_file') or {}).get('source_key')
+                    current_source_key = injected_source_key
                 else:
                     upload_name = getattr(uploaded_file, 'name', 'uploaded_spectrum.dat')
                     upload_type = getattr(uploaded_file, 'content_type', None) or 'application/octet-stream'
@@ -1375,12 +1491,23 @@ def classify(request):
                     uploaded_file.seek(0)
                     file_hash = hashlib.sha256(file_bytes).hexdigest()
                     current_source_key = f"file:{file_hash}"
-                    request.session['classify_uploaded_file'] = {
-                        'name': upload_name,
-                        'content_type': upload_type,
-                        'content_b64': base64.b64encode(file_bytes).decode('ascii'),
-                        'source_key': current_source_key,
-                    }
+                    _discard_uploaded_file(request.session)
+                    hold_copies = (
+                        len(file_bytes) <= get_settings().upload_copy_max_bytes
+                    )
+                    copy_key = (
+                        _hold_upload_copy(
+                            {"content": file_bytes, "source_key": current_source_key}
+                        )
+                        if hold_copies
+                        else None
+                    )
+                    if copy_key:
+                        request.session[UPLOADED_FILE_SESSION_KEY] = {
+                            "key": copy_key,
+                            "name": upload_name,
+                            "content_type": upload_type,
+                        }
 
             # Which epoch to classify, and whether this is a by-name lookup at
             # all: a submission carrying both a file and a name prefers the
@@ -1543,11 +1670,23 @@ def classify(request):
                 else:
                     request.session.pop('classify_twins_designation', None)
 
-                # Store in session for "Apply overlays" re-renders (so we don't re-run classification)
-                request.session['classify_processed'] = {
-                    'x': list(getattr(processed, 'x', [])),
-                    'y': list(getattr(processed, 'y', [])),
-                }
+                # Keep the processed arrays for "Apply overlays" re-renders and
+                # the twins overlay (so we don't re-run classification), in the
+                # re-run copy rather than the session.
+                _discard_processed_copy(request.session)
+                request.session.pop(LEGACY_PROCESSED_SESSION_KEY, None)
+                processed_key = (
+                    _hold_upload_copy(
+                        {
+                            "x": [float(v) for v in getattr(processed, "x", [])],
+                            "y": [float(v) for v in getattr(processed, "y", [])],
+                        }
+                    )
+                    if hold_copies
+                    else None
+                )
+                if processed_key:
+                    request.session[PROCESSED_COPY_SESSION_KEY] = processed_key
                 request.session['classify_results'] = formatted_results
                 request.session['classify_model_type'] = display_model_type
                 request.session['classify_show_templates_section'] = show_templates_section
@@ -1643,7 +1782,7 @@ def classify(request):
                     'overlay_elements': overlay_elements,
                     'overlay_templates': overlay_templates,
                     'available_elements': available_elements,
-                    'persisted_file_name': (request.session.get('classify_uploaded_file') or {}).get('name'),
+                    'persisted_file_name': (request.session.get(UPLOADED_FILE_SESSION_KEY) or {}).get('name'),
                 })
                 context.update(
                     {

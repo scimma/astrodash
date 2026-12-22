@@ -174,6 +174,14 @@ class Settings(BaseSettings):
     twins_upload_max_concurrent: int = Field(1)
     twins_upload_lock_seconds: int = Field(330)
 
+    # The classify page keeps the uploaded file and its processed arrays so a
+    # researcher can re-run with other settings without uploading again. That
+    # copy lives only in the Django ``upload_copies`` cache (its location is
+    # ASTRODASH_UPLOAD_COPY_CACHE_DIR, read by the Django settings), for this
+    # long, and only for a file of at most this many bytes.
+    upload_copy_ttl_seconds: int = Field(3600)
+    upload_copy_max_bytes: int = Field(2 * 1024 * 1024)
+
     # Template and Line List Paths (External data directory)
     # Resolved in model_validator when default path is missing (e.g. dev without /mnt/astrodash-data)
     template_path: str = Field("/mnt/astrodash-data/pre_trained_models/templates/sn_and_host_templates.npz")
