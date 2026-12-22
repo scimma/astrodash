@@ -76,6 +76,7 @@ from astrodash.infrastructure.wiserep.selection import (
     SpectrumCandidate,
     normalize_designation,
 )
+from astrodash.tests.api_fixtures import classification_open
 
 #: The designation submitted throughout, and the object WISeREP spells it as.
 SUBMITTED_NAME = "SN2002er"
@@ -116,6 +117,11 @@ INCOMPLETE_EXPORT_STATUS = 502
 AMBIGUOUS_STATUS = 409
 NO_ELIGIBLE_STATUS = 404
 UNUSABLE_STATUS = 422
+
+#: What the REST API answers when WISeREP is unreachable. The agent response
+#: contract makes a dependency being down a retryable 503 with a retry time,
+#: where the exception itself still carries 500.
+API_UNREACHABLE_STATUS = 503
 
 #: The status a failure of the server's own storage answers with. Not one of
 #: the five: it is what a database failure reports instead of borrowing the
@@ -828,7 +834,7 @@ class RefusalStatusThroughTheApiTests(TransactionTestCase):
             StubCandidateSets(),
         )
         params = json.dumps({"modelType": "dash", "objectName": name})
-        with mock.patch("astrodash.views.API_WRITES_ENABLED", True), mock.patch(
+        with classification_open(), mock.patch(
             "astrodash.views.get_spectrum_service", return_value=service
         ), mock.patch(
             "astrodash.views.get_spectrum_processing_service",
@@ -853,13 +859,16 @@ class RefusalStatusThroughTheApiTests(TransactionTestCase):
         self.assertEqual(response["Content-Type"], "application/json")
         return response.json()
 
-    def test_an_unreachable_source_answers_500(self) -> None:
-        """Covers AE7: WISeREP being down is a server-side failure."""
+    def test_an_unreachable_source_answers_503_with_a_retry_time(self) -> None:
+        """Covers AE7: WISeREP being down is a dependency failure, worth a retry."""
         response = self._classify(
             StubClient(error=WiserepUnreachableError("connection refused"))
         )
-        body = self._assert_refused(response, UNREACHABLE_STATUS)
-        self.assertIn("WISeREP", body["detail"])
+        body = self._assert_refused(response, API_UNREACHABLE_STATUS)
+        self.assertIn("WISeREP", body["message"])
+        self.assertEqual(body["code"], "source_unavailable")
+        self.assertIs(body["retryable"], True)
+        self.assertEqual(response["Retry-After"], str(body["retry_after_seconds"]))
 
     def test_an_incomplete_export_answers_502(self) -> None:
         """Covers AE19: a truncated export is the upstream's failure, not ours."""
@@ -871,7 +880,7 @@ class RefusalStatusThroughTheApiTests(TransactionTestCase):
             )
         )
         body = self._assert_refused(response, INCOMPLETE_EXPORT_STATUS)
-        self.assertIn(SUBMITTED_NAME, body["detail"])
+        self.assertIn(SUBMITTED_NAME, body["message"])
 
     def test_an_ambiguous_designation_answers_409(self) -> None:
         """A designation naming several objects conflicts, and names them.
@@ -883,15 +892,15 @@ class RefusalStatusThroughTheApiTests(TransactionTestCase):
         response = self._classify(StubClient(rows=rows), name=MULTI_OBJECT_NAME)
 
         body = self._assert_refused(response, AMBIGUOUS_STATUS)
-        self.assertIn("more than one object", body["detail"])
+        self.assertIn("more than one object", body["message"])
         for designation in sorted({row["IAU name"] for row in rows}):
-            self.assertIn(designation, body["detail"])
+            self.assertIn(designation, body["message"])
 
     def test_a_designation_with_no_eligible_spectrum_answers_404(self) -> None:
         """An embargoed spectrum is nothing to classify, not a source failure."""
         response = self._classify(StubClient(rows=[export_row(Public="N")]))
         body = self._assert_refused(response, NO_ELIGIBLE_STATUS)
-        self.assertIn(SUBMITTED_NAME, body["detail"])
+        self.assertIn(SUBMITTED_NAME, body["message"])
 
     def test_an_unusable_spectrum_answers_422(self) -> None:
         """A fetched spectrum that cannot be classified is unprocessable."""
@@ -902,7 +911,7 @@ class RefusalStatusThroughTheApiTests(TransactionTestCase):
             ),
         )
         body = self._assert_refused(response, UNUSABLE_STATUS)
-        self.assertIn("too few points", body["detail"])
+        self.assertIn("too few points", body["message"])
 
 
 #: A second, later epoch of the same object, as WISeREP would publish it after

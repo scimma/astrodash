@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import path, re_path
 from astrodash import views
 
 app_name = "astrodash_api"
@@ -20,4 +20,6 @@ urlpatterns = [
     path("models/<uuid:model_id>/update", views.update_model, name="update_model"),
     path("models/owner/<str:owner>", views.list_models_by_owner, name="models_by_owner"),
     path("batch-process", views.batch_process, name="batch_process"),
+    # Last: any other path under the API prefix answers in the contract shape.
+    re_path(r"^(?P<path>.*)$", views.api_not_found, name="not_found"),
 ]

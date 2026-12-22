@@ -3,8 +3,7 @@ source-neutral, and the documentation names it identically.
 
 U8 renames the request parameter that carries an object designation from the
 catalogue-specific ``oscRef`` to ``objectName``, with no deprecated alias: the
-endpoint is gated by ``api_writes_required`` and returns ``403`` in every
-deployed environment, so no live consumer can depend on the old name, and the
+endpoint answered ``403`` in every deployed environment at the time, so no live consumer can depend on the old name, and the
 two documentation files that described it disagreed about its format.
 
 Four things are locked here:
@@ -36,8 +35,8 @@ built from ``app/`` and which bind-mounts only ``app/`` -- the repository's
 documented name to the implemented one for anyone running the suite from a
 checkout, and skip rather than fail where the tree is genuinely absent.
 
-Like ``test_api_model_type``, these tests patch ``views.API_WRITES_ENABLED``
-on so the view body runs, and mock the services where the view body must
+Like ``test_api_model_type``, these tests open the classification switch with
+``api_fixtures.classification_open`` so the view body runs, and mock the services where the view body must
 complete, so no model weights, database or network access is needed.
 """
 
@@ -53,6 +52,7 @@ from django.urls import reverse
 
 from astrodash.core.exceptions import AmbiguousDesignationException
 from astrodash.infrastructure.wiserep.client import WiserepUnreachableError
+from astrodash.tests.api_fixtures import classification_open
 
 #: The source-neutral request parameter that carries an object designation.
 OBJECT_PARAM = "objectName"
@@ -175,7 +175,7 @@ class ObjectParameterContractTests(SimpleTestCase):
         """
         mocked_spectrum, processing_svc, classification_svc = _mock_services()
         spectrum_svc = spectrum_svc or mocked_spectrum
-        with patch("astrodash.views.API_WRITES_ENABLED", True), patch(
+        with classification_open(), patch(
             "astrodash.views.get_spectrum_service", return_value=spectrum_svc
         ), patch(
             "astrodash.views.get_spectrum_processing_service",
@@ -225,9 +225,10 @@ class ObjectParameterContractTests(SimpleTestCase):
         params = json.dumps({"modelType": "dash", OBJECT_PARAM: "2002er"})
         resp, _ = self._post({"params": params}, spectrum_svc=failing)
 
-        self.assertEqual(resp.status_code, 500)
+        self.assertEqual(resp.status_code, 503)
         self.assertEqual(resp["Content-Type"], "application/json")
-        self.assertIn("WISeREP", resp.json()["detail"])
+        self.assertIn("WISeREP", resp.json()["message"])
+        self.assertEqual(resp.json()["code"], "source_unavailable")
 
     def test_ambiguous_designation_returns_the_matching_objects(self) -> None:
         """The 409 body carries a machine-readable list of the matches.
@@ -251,7 +252,7 @@ class ObjectParameterContractTests(SimpleTestCase):
         self.assertEqual(resp.status_code, 409)
         self.assertEqual(resp["Content-Type"], "application/json")
         body = resp.json()
-        self.assertIn("matches more than one object", body["detail"])
+        self.assertIn("matches more than one object", body["message"])
         self.assertEqual(len(body["objects"]), 2)
         for entry in body["objects"]:
             self.assertEqual(set(entry), AMBIGUOUS_OBJECT_KEYS)
@@ -295,20 +296,22 @@ class ObjectParameterContractTests(SimpleTestCase):
         )
 
     def test_retired_parameter_is_not_accepted(self) -> None:
-        """The old name is refused as missing, not read as a designation.
+        """The old name is refused by name, not read as a designation.
 
-        No alias remains (KTD9), so a request carrying only ``oscRef`` reaches
-        the real lookup with no designation at all and returns its
-        missing-parameter refusal. The services are deliberately not mocked
-        here: an alias would otherwise be hidden behind a stub.
+        No alias remains (KTD9), and an unknown ``params`` key is refused
+        rather than ignored, so a request carrying ``oscRef`` names it back to
+        the caller. The services are deliberately not mocked here: an alias
+        would otherwise be hidden behind a stub.
         """
         params = json.dumps({"modelType": "dash", RETIRED_PARAM: "2002er"})
-        with patch("astrodash.views.API_WRITES_ENABLED", True):
+        with classification_open():
             resp = self.client.post(self.url, data={"params": params})
 
-        self.assertEqual(resp.status_code, 422)
+        self.assertEqual(resp.status_code, 400)
         self.assertEqual(resp["Content-Type"], "application/json")
-        self.assertIn("object designation", resp.json()["detail"])
+        body = resp.json()
+        self.assertEqual(body["code"], "unsupported_parameter")
+        self.assertEqual(body["param"], f"params.{RETIRED_PARAM}")
 
 
 class RetiredObjectParameterDocGuardTests(SimpleTestCase):

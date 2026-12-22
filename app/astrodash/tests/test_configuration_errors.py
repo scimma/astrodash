@@ -24,6 +24,7 @@ from pydantic import ValidationError
 
 from astrodash.config.settings import Settings, get_settings
 from astrodash.middleware import ConfigurationErrorMiddleware, _offending_fields
+from astrodash.tests.api_fixtures import classification_open
 
 
 def _settings_error() -> ValidationError:
@@ -72,7 +73,13 @@ class ConfigurationErrorMiddlewareTests(SimpleTestCase):
         self.assertIsInstance(response, JsonResponse)
         self.assertEqual(response.status_code, 500)
         self.assertEqual(
-            json.loads(response.content), {"detail": "Server configuration error"}
+            json.loads(response.content),
+            {
+                "detail": "Server configuration error",
+                "code": "internal_error",
+                "message": "Server configuration error",
+                "retryable": False,
+            },
         )
 
     def test_ui_view_is_left_to_django(self):
@@ -99,7 +106,7 @@ class ProcessEndpointContractTests(TestCase):
         url = reverse("astrodash_api:process_spectrum")
         # API writes are gated off by default; turn them on so the view body
         # runs, matching test_api_model_type.py.
-        with mock.patch("astrodash.views.API_WRITES_ENABLED", True), mock.patch(
+        with classification_open(), mock.patch(
             "astrodash.views.get_classification_service",
             side_effect=_settings_error(),
         ):
@@ -107,5 +114,11 @@ class ProcessEndpointContractTests(TestCase):
         self.assertEqual(response.status_code, 500)
         self.assertEqual(response["Content-Type"], "application/json")
         self.assertEqual(
-            json.loads(response.content), {"detail": "Server configuration error"}
+            json.loads(response.content),
+            {
+                "detail": "Server configuration error",
+                "code": "internal_error",
+                "message": "Server configuration error",
+                "retryable": False,
+            },
         )

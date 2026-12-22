@@ -31,6 +31,7 @@ from astrodash.infrastructure.storage.file_spectrum_repository import (
     FileSpectrumRepository,
 )
 from astrodash.models import SpectrumRecord
+from astrodash.tests.api_fixtures import classification_open
 
 WAVELENGTHS = [4000.0 + 100.0 * i for i in range(51)]
 FLUXES = [1.0 + 0.01 * i for i in range(51)]
@@ -160,7 +161,7 @@ class UploadPostureTests(TransactionTestCase):
         upload = SimpleUploadedFile("sample.dat", _two_columns())
         params = json.dumps({"modelType": "dash"})
 
-        with patch("astrodash.views.API_WRITES_ENABLED", True), patch(
+        with classification_open(), patch(
             "astrodash.views.get_spectrum_service", return_value=self.spectrum_service
         ), patch(
             "astrodash.views.get_spectrum_processing_service",
