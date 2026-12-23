@@ -2,63 +2,43 @@
 
 AstroDASH 2.0 implements several security measures to protect the API and its users.
 
-## Rate Limiting
+## Request limits
 
-The API enforces rate limiting to prevent abuse and ensure fair usage. Rate limits are configurable via environment variables.
+Classification (`POST /process`) and redshift estimation
+(`POST /estimate-redshift`) are open without sign-in, behind these limits.
+Each deployment states its own values in the OpenAPI document it serves
+(`/astrodash/api/v1/openapi.json`, under `info.x-limits`).
 
-### Limits
+- **Per caller:** a number of requests a minute from one network address,
+  classify and redshift counted together (20 a minute by default). An IPv6
+  `/64` counts as one address. Over the limit, the answer is
+  `429 rate_limited` with `Retry-After`, the seconds until the minute ends.
+- **Concurrency:** a cap on API classifications running at once across the
+  service (1 by default), sharing capacity with the web page's heavy work.
+  At capacity, the answer is `503 busy` with `Retry-After`.
+- **Size:** a cap on the request body (4 MB by default). The request must
+  declare its length; a body without `Content-Length` is refused with
+  `411 length_required`, and one over the cap with `413 payload_too_large`
+  before it is read. One spectrum file per request.
+- **Unavailable limiter:** if the service cannot check its limits, it refuses
+  with `503 service_unavailable` rather than running the request unlimited.
 
-- **Default**: 600 requests per minute per IP address
-- **Burst**: Up to 100 requests in a single minute window
-- **Scope**: Per-IP basis (not per-endpoint)
+A refused request spends none of the caller's allowance.
 
-### Rate Limit Response
+To count requests, AstroDash keeps a keyed hash of the caller's network
+address for the current minute. The address itself is not stored or logged,
+and the hash cannot be turned back into an address without a key held only
+on SCiMMA's servers.
 
-When rate limits are exceeded, the API returns:
+Model upload, update and delete are refused with `401 sign_in_required`
+until sign-in exists, and batch classification with `403 not_available` until
+batches run off the request thread. See [Error Model](errors.md).
 
-```text
-HTTP/1.1 429 Too Many Requests
-Retry-After: 60
-Content-Type: application/json
+### Best practices
 
-{
-  "detail": "Rate limit exceeded. Please try again later.",
-  "retry_after": 60
-}
-```
-
-### Rate Limit Exceeded
-
-When limits are exceeded:
-
-```text
-HTTP/1.1 429 Too Many Requests
-Retry-After: 60
-Content-Type: application/json
-
-{
-  "detail": "Rate limit exceeded. Please try again later.",
-  "retry_after": 60
-}
-```
-
-### Configuration
-
-- **Environment Variables**:
-
-  - `RATE_LIMIT_REQUESTS_PER_MINUTE`: Default 600 requests/minute
-  - `RATE_LIMIT_BURST_LIMIT`: Default 100 burst requests
-
-- **Cleanup**: Old rate limit entries are cleaned up every 5 minutes
-- **IP Detection**: Supports proxy headers (X-Forwarded-For, X-Real-IP)
-
-### Best Practices
-
-- Implement exponential backoff for retries
-- Respect the `Retry-After` header
-- Monitor 429 responses in production
-- Consider implementing client-side rate limiting
-- Note: The API does not provide `X-RateLimit-*` headers
+- Retry only when `retryable` is `true`, and respect `Retry-After`.
+- Send spectra one at a time, and do not send several requests at once from
+  one script.
 
 ## CORS Configuration
 

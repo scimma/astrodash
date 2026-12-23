@@ -17,6 +17,16 @@ The list of external data files an image expects on its data volume, each pinned
 
 A release's new or changed data reaches a cluster only when that image starts and fetches what its manifest names. Data is never copied onto the volume by hand, so checking a release's data means checking its manifest against the object store.
 
+### Agent response contract
+The written rules, shared by AstroDash, Crossmatch and SELDON, for how each service answers an agent, refuses, states caveats and says where an answer came from. It does not cover other SCiMMA tools.
+
+It lives in its own repository, `scimma/agent-response-contract`, and is cited by tag. Each service says which tag it follows in every answer, and keeps its own tests that it conforms.
+
+### Contract route
+A REST route whose responses follow the **Agent response contract**: classify, redshift, batch, and the reference-data routes an agent uses to explain a classification.
+
+Model upload, update and delete are not contract routes, although their refusal uses the contract's shape.
+
 ## Flagged ambiguities
 
 - "Build tag" had been used for the git tag that makes CI build an image; say **Release tag** or **DEV tag** instead, because hand-built DEV images carry tags starting with `build-`.

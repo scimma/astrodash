@@ -174,6 +174,34 @@ class Settings(BaseSettings):
     twins_upload_max_concurrent: int = Field(1)
     twins_upload_lock_seconds: int = Field(330)
 
+    # REST API classification and redshift estimation. Closed unless switched
+    # on per deployment, and treated as closed while SECRET_KEY is the
+    # committed placeholder, because the rate limiter keys its hash from it.
+    api_classification_enabled: bool = Field(False)
+    # Requests a minute from one address, classify and redshift together.
+    api_rate_limit_per_minute: int = Field(20)
+    # API classifications running at once. Each also takes one of the
+    # site-wide slots the twins upload gate uses.
+    api_max_concurrent: int = Field(1)
+    # Largest request body an API classification reads, in bytes.
+    api_upload_max_bytes: int = Field(4 * 1024 * 1024)
+    # Most data a FITS spectrum may declare once decoded, checked before any
+    # of it is read: a small tile-compressed file can expand to gigabytes.
+    spectrum_file_max_decoded_bytes: int = Field(16 * 1024 * 1024)
+    # Seconds a caller refused as busy is told to wait.
+    api_busy_retry_after_seconds: int = Field(30)
+    # How long a classification's slots are held at most: just past the
+    # gunicorn timeout, so a killed worker's slots expire on their own.
+    api_slot_lease_seconds: int = Field(330)
+
+    # The classify page keeps the uploaded file and its processed arrays so a
+    # researcher can re-run with other settings without uploading again. That
+    # copy lives only in the Django ``upload_copies`` cache (its location is
+    # ASTRODASH_UPLOAD_COPY_CACHE_DIR, read by the Django settings), for this
+    # long, and only for a file of at most this many bytes.
+    upload_copy_ttl_seconds: int = Field(3600)
+    upload_copy_max_bytes: int = Field(2 * 1024 * 1024)
+
     # Template and Line List Paths (External data directory)
     # Resolved in model_validator when default path is missing (e.g. dev without /mnt/astrodash-data)
     template_path: str = Field("/mnt/astrodash-data/pre_trained_models/templates/sn_and_host_templates.npz")

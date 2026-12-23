@@ -66,9 +66,9 @@ up, or answer about an object without a spectrum.
 ### Agent surfaces
 
 How the primary user's agent reaches AstroDash: the MCP server, the REST API,
-the tool contract shared with Crossmatch and SELDON, sign-in for heavier tools,
-integrations such as Blast, and handling an agent's batch of spectra without
-tying up the web service.
+the agent response contract shared with Crossmatch and SELDON, sign-in for
+heavier tools, integrations such as Blast, and handling an agent's batch of
+spectra without tying up the web service.
 
 _Why it serves the approach:_ it is the delivery channel for answers an agent
 can act on, and it is what makes zero-install true for an agent. When it

@@ -125,6 +125,20 @@ class PrivacyPageTests(BannerAndPrivacyTestCase):
             with self.subTest(text=text):
                 self.assertIn(text, body)
 
+    def test_notice_states_what_happens_to_uploads_and_addresses(self):
+        response = self.client.get(reverse("astrodash:privacy"))
+        body = " ".join(response.content.decode().split())
+        for text in (
+            "uses your network address, in hashed form, to count your requests",
+            "Your network address is not stored for this or any other purpose",
+            "The contents of an uploaded file are never recorded",
+            "The values computed from your upload, such as the results shown, "
+            "are kept with your session for its two weeks",
+            "is not stored once its classification has been returned",
+        ):
+            with self.subTest(text=text):
+                self.assertIn(text, body)
+
     def test_notice_states_the_configured_retention(self):
         with mock.patch.dict(
             "os.environ", {"ASTRODASH_USAGE_RETENTION_DAYS": "45"}, clear=False

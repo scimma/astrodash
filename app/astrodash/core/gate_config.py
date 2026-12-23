@@ -97,6 +97,16 @@ def _signing_key() -> Optional[str]:
     return key
 
 
+def signing_key_configured() -> bool:
+    """Whether ``SECRET_KEY`` is set to something other than a public placeholder.
+
+    Returns:
+        True when the key is set and is not the committed ``django-insecure-``
+        placeholder.
+    """
+    return _signing_key() is not None
+
+
 def link_base_url() -> Optional[str]:
     """Return the base URL entry links are minted against.
 

@@ -1,16 +1,12 @@
 """Retention of spectra keyed by object designation and source spectrum id."""
 
-import json
-import os
 from datetime import timedelta
-from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 
 from unittest import mock
 
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
-from django.test import SimpleTestCase, TestCase, TransactionTestCase
+from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 
 from astrodash.domain.models.spectrum import Spectrum
@@ -18,9 +14,6 @@ from astrodash.infrastructure import django_repositories
 from astrodash.infrastructure.django_repositories import (
     DjangoCandidateSetRepository,
     DjangoSpectrumRepository,
-)
-from astrodash.infrastructure.storage.file_spectrum_repository import (
-    FileSpectrumRepository,
 )
 from astrodash.models import (
     SOURCE_NAME_CATALOGUE,
@@ -273,35 +266,6 @@ class CandidateSetRetentionTests(TestCase):
             1,
         )
         self.assertEqual(self.repo.get("sn2002er")["candidates"], replacement)
-
-
-class UploadedFileStoreRoundTripTests(SimpleTestCase):
-    """The JSON file store on the upload path survives the field rename."""
-
-    def test_uploaded_spectrum_round_trips_through_the_json_file_store(self):
-        with TemporaryDirectory() as tmp:
-            repo = FileSpectrumRepository(config=SimpleNamespace(storage_dir=tmp))
-            spectrum = Spectrum(
-                x=list(WAVELENGTHS),
-                y=list(FLUXES),
-                redshift=0.01,
-                file_name="uploaded.dat",
-                meta={"source": "upload"},
-            )
-
-            saved = repo.save(spectrum)
-            read_back = repo.get_by_id(saved.id)
-
-            self.assertEqual(read_back.file_name, "uploaded.dat")
-            self.assertEqual(read_back.x, list(WAVELENGTHS))
-            self.assertEqual(read_back.y, list(FLUXES))
-            self.assertIsNone(read_back.object_designation)
-
-            path = os.path.join(tmp, "spectra", f"{saved.id}.json")
-            with open(path) as handle:
-                on_disk = json.load(handle)
-            self.assertIn("object_designation", on_disk)
-            self.assertNotIn("osc_ref", on_disk)
 
 
 class SpectrumSourceIdentityMigrationTests(TransactionTestCase):

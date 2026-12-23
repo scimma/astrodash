@@ -245,3 +245,9 @@ shard-group length (a day for `ninety_days`). The notice therefore says
   event's content. Keep it that way in any change: the address is read in one
   function only (`astrodash.core.usage.client_address`), and a test fails the
   suite if anything else reads it.
+- **API rate limiter.** The same function is the address's one other use: the
+  REST API's rate limiter keys a per-minute counter in Redis on an HMAC of the
+  address (an IPv6 address reduced to its /64), derived from `SECRET_KEY`. The
+  counter expires when its minute ends, so a caller's hash is held for one
+  minute at most, and Redis keeps nothing on disk. Rotating `SECRET_KEY` only
+  resets the counters. The privacy notice describes this use.

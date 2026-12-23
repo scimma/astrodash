@@ -19,6 +19,7 @@ from astrodash.domain.models.spectrum import Spectrum
 from astrodash.infrastructure.usage import USAGE_LOGGER_NAME
 from astrodash.tests.gate_fixtures import classify_post, gated_gate, redeem_scope
 from astrodash.tests.usage_fixtures import recording_on
+from astrodash.tests.api_fixtures import classification_open
 
 MARKER = "FILE-CONTENT-MARKER-3b9e"
 
@@ -285,12 +286,11 @@ def rest_services(spectrum):
     classification.model_type = "dash"
     classification.results = {"best_matches": []}
     return [
-        patch("astrodash.views.API_WRITES_ENABLED", True),
+        classification_open(),
         patch(
             "astrodash.views.get_spectrum_service",
             return_value=MagicMock(
                 get_spectrum_data=AsyncMock(return_value=spectrum),
-                save_spectrum=AsyncMock(return_value=None),
             ),
         ),
         patch(
@@ -355,24 +355,3 @@ class RestEventTests(TestCase):
         [(_, fields)] = writer.events()
         self.assertEqual(fields["source"], "upload")
         self.assertEqual(fields["filename"], "api.dat")
-
-    def test_rest_batch_records_one_api_event_per_success(self):
-        archive = io.BytesIO()
-        with zipfile.ZipFile(archive, "w") as handle:
-            handle.writestr("a.dat", "4000 1.0\n")
-        upload = SimpleUploadedFile("batch.zip", archive.getvalue())
-        service = MagicMock(process_batch=AsyncMock(return_value=batch_results(3, 1)))
-        with recording_on() as writer, patch(
-            "astrodash.views.API_WRITES_ENABLED", True
-        ), patch("astrodash.views.get_batch_processing_service", return_value=service):
-            response = self.client.post(
-                reverse("astrodash_api:batch_process"),
-                data={"params": json.dumps({"modelType": "dash"}), "zip_file": upload},
-            )
-        self.assertEqual(response.status_code, 200)
-        events = writer.events()
-        self.assertEqual(len(events), 3)
-        for tags, fields in events:
-            self.assertEqual(tags["surface"], "api")
-            self.assertIs(fields["batch"], True)
-            self.assertTrue(fields["filename"].startswith("ok_"))

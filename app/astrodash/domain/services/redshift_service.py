@@ -46,6 +46,7 @@ class RedshiftService:
             definition = get_definition(model_type)
             if definition is None or not definition.supports_redshift_estimation:
                 return {
+                    "outcome": "unsupported_model",
                     "estimated_redshift": None,
                     "estimated_redshift_error": None,
                     "message": f"Redshift estimation is only available for DASH (CNN) models. Received model type: {model_type}"
@@ -69,6 +70,7 @@ class RedshiftService:
 
             if not template_fluxes:
                 return {
+                    "outcome": "no_templates",
                     "estimated_redshift": None,
                     "estimated_redshift_error": None,
                     "message": "No valid DASH templates found for this type/age."
@@ -84,6 +86,7 @@ class RedshiftService:
             )
 
             return {
+                "outcome": "estimated" if est_z is not None else "not_estimated",
                 "estimated_redshift": float(est_z) if est_z is not None else None,
                 "estimated_redshift_error": float(est_z_err) if est_z_err is not None else None,
                 "message": "Redshift estimated successfully using DASH templates" if est_z is not None else "Redshift estimation failed"
@@ -92,6 +95,7 @@ class RedshiftService:
         except Exception as e:
             logger.error(f"Error estimating redshift: {e}", exc_info=True)
             return {
+                "outcome": "error",
                 "estimated_redshift": None,
                 "estimated_redshift_error": None,
                 "message": f"Redshift estimation failed: {str(e)}"

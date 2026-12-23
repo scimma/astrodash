@@ -2,6 +2,7 @@ astropy>=6.0.0
 bokeh==3.7.3
 fastapi>=0.115.0
 numpy==2.3.0
+openapi-spec-validator==0.7.2
 psutil>=5.9.0
 requests>=2.31.0
 # Used by wiserep_scrape/ to parse WISeREP's search pages. Present

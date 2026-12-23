@@ -9,9 +9,9 @@ This page provides comprehensive examples for integrating AstroDASH 2.0 API with
 - **params**: JSON string containing processing parameters (required)
 - **model_id**: Optional user model ID for custom models
 - **File formats**: `.fits`, `.dat`, `.txt`, `.lnw`, `.csv`
-- **File size limits**: 50MB per file, 100MB total per request
-- **Rate limits**: 600 requests/minute with 100 burst allowance
-- **Processing**: All endpoints are async and support concurrent requests
+- **Size limit**: one file per request, at most the deployment's byte cap (4 MB by default), with a declared `Content-Length`
+- **Rate limits**: a per-address number of classification and redshift requests a minute (20 by default), stated in the OpenAPI document each deployment serves at `/astrodash/api/v1/openapi.json`
+- **Concurrency**: classifications run one at a time per deployment by default; a request that finds the service at capacity is refused as `busy` with `Retry-After`
 
 ### Python
 

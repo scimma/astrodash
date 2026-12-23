@@ -113,7 +113,15 @@ class ConfigurationErrorMiddleware:
             type(exception).__name__,
             _offending_fields(exception),
         )
-        return JsonResponse({"detail": "Server configuration error"}, status=500)
+        return JsonResponse(
+            {
+                "detail": "Server configuration error",
+                "code": "internal_error",
+                "message": "Server configuration error",
+                "retryable": False,
+            },
+            status=500,
+        )
 
 
 def _offending_fields(exception) -> str:

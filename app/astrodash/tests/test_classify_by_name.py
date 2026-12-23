@@ -59,7 +59,11 @@ LOCMEM_CACHE = {
     "default": {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
         "LOCATION": "classify-by-name-tests",
-    }
+    },
+    "upload_copies": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "classify-by-name-upload-copies",
+    },
 }
 
 

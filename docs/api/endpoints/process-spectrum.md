@@ -68,6 +68,9 @@ classifications: sending `modelType=transformer` returns `400` (see
 
 **Status Code:** `200 OK`
 
+This shape is provisional: it will change to carry the agent response
+contract's caveats and provenance.
+
 ```json
 {
   "spectrum": {
@@ -77,108 +80,56 @@ classifications: sending `modelType=transformer` returns `400` (see
   },
   "classification": {
     "best_matches": [
-      {
-        "type": "Ia-norm",
-        "confidence": 0.95,
-        "age_bin": "4 to 8"
-      },
-      {
-        "type": "Ia-91T",
-        "confidence": 0.03,
-        "age_bin": "2 to 6"
-      }
+      {"type": "Ia-norm", "age": "4 to 8", "probability": 0.95, "calibration": "uncalibrated"},
+      {"type": "Ia-91T", "age": "2 to 6", "probability": 0.03, "calibration": "uncalibrated"}
     ],
-    "model_type": "dash_classifier"
+    "best_match": {"type": "Ia", "age": "4 to 8", "probability": 0.98, "calibration": "uncalibrated"},
+    "class_probabilities": {"Ia-norm": 0.95, "Ia-91T": 0.03},
+    "calibration": "uncalibrated"
   },
-  "model_type": "dash"
+  "model_type": "dash",
+  "model_id": null
 }
 ```
+
+Every probability is accompanied by `calibration`. No current model has a
+calibration measurement, so it reads `uncalibrated`: report the class, and
+say that its probability is not calibrated. The API returns no `reliable`
+flag.
 
 ### Error Responses
 
-Every failure answers with the canonical error envelope -- a single `detail`
-string -- except `409`, which carries the matching objects as well. See
-[Error Model](../errors.md) for the full status-code table.
+Refusals and errors follow the agent response contract; see
+[Error Model](../errors.md) for the body and every code.
 
-**Status Code:** `400 Bad Request`
+| Status | Code | When |
+|---|---|---|
+| 400 | `invalid_parameter` | `modelType` omitted (without `model_id`), unknown or retired, or a `params` value of the wrong type or range |
+| 400 | `unsupported_parameter` | A `params` key the route does not accept |
+| 400, 422 | `invalid_spectrum` | An unreadable or unsupported file, no file and no `objectName`, or a fetched spectrum that cannot be classified |
+| 403 | `not_available` | Classification over the API is switched off on this deployment |
+| 404 | `no_eligible_spectrum` | The designation holds no public, classifiable spectrum |
+| 405 | `method_not_allowed` | Any method other than POST |
+| 409 | `ambiguous_designation` | The designation matches more than one object; `objects` lists them |
+| 411 | `length_required` | No `Content-Length` |
+| 413 | `payload_too_large` | The body is over the byte cap |
+| 429 | `rate_limited` | Over this address's allowance for the minute |
+| 500 | `internal_error` | The service failed |
+| 502 | `source_incomplete` | WISeREP's listing could not be read in full |
+| 503 | `busy`, `service_unavailable`, `source_unavailable` | At capacity, the limiter is unavailable, or WISeREP could not be read |
 
-An invalid file, or a `modelType` that is omitted (without a `model_id`),
-unknown, or retired.
-
-```json
-{
-  "detail": "Unknown model type: bogus."
-}
-```
-
-**Status Code:** `404 Not Found`
-
-The designation resolved against WISeREP, but nothing it holds is public, of
-the object itself, and classifiable, so no epoch was selected.
-
-```json
-{
-  "detail": "No public, classifiable spectrum is available for '2002er'."
-}
-```
-
-**Status Code:** `409 Conflict`
-
-The designation matches more than one WISeREP object. The request is refused
-rather than guessed, and the matching objects are returned under `objects` so a
-client can offer the choice without parsing designations back out of `detail`.
-Each entry carries `designation` as WISeREP spells it, `object_type` (empty
-when WISeREP records none), and `redshift` (`null` when WISeREP records none).
-The entries keep the order WISeREP's export listed them in.
+A `409` body:
 
 ```json
 {
-  "detail": "Designation '2002e' matches more than one object (SN 2002ea, SN 2002eb). Choose which one to classify.",
+  "code": "ambiguous_designation",
+  "message": "Designation '2002e' matches more than one object (SN 2002ea, SN 2002eb). Choose which one to classify.",
+  "retryable": false,
+  "param": "params.objectName",
   "objects": [
-    {
-      "designation": "SN 2002ea",
-      "object_type": "SN Ia",
-      "redshift": 0.0279
-    },
-    {
-      "designation": "SN 2002eb",
-      "object_type": "",
-      "redshift": null
-    }
+    {"designation": "SN 2002ea", "object_type": "SN Ia", "redshift": 0.0279},
+    {"designation": "SN 2002eb", "object_type": "", "redshift": null}
   ]
-}
-```
-
-**Status Code:** `422 Unprocessable Entity`
-
-Neither a `file` nor an `objectName` was supplied, `params` was malformed, or
-the selected WISeREP spectrum cannot be classified as fetched.
-
-```json
-{
-  "detail": "No spectrum file or object designation provided"
-}
-```
-
-**Status Code:** `500 Internal Server Error`
-
-A processing failure, or WISeREP could not be read within its bounds.
-
-```json
-{
-  "detail": "Classification error: Model not found"
-}
-```
-
-**Status Code:** `502 Bad Gateway`
-
-WISeREP answered, but its spectrum listing for the designation could not be
-read to exhaustion, so no epoch was selected -- ranking a partial set could
-return a confident classification of the wrong spectrum.
-
-```json
-{
-  "detail": "The spectrum listing for '2002er' could not be read in full, so no epoch was selected."
 }
 ```
 
@@ -208,7 +159,7 @@ response = requests.post('http://localhost:8000/api/v1/process',
                         files=files, data=data)
 result = response.json()
 print(f"Top match: {result['classification']['best_matches'][0]['type']}")
-print(f"Confidence: {result['classification']['best_matches'][0]['confidence']:.2f}")
+print(f"Probability (uncalibrated): {result['classification']['best_matches'][0]['probability']:.2f}")
 ```
 
 #### JavaScript
@@ -262,15 +213,15 @@ result = response.json()
 3. **Smoothing**: Savitzy-Golay filtering with configurable kernel size
 4. **Redshift Correction**: Applies known redshift if provided
 5. **Normalization**: Continuum removal and flux normalization
-6. **Classification**: ML model prediction with confidence scores
+6. **Classification**: ML model prediction with probabilities (uncalibrated)
 7. **RLAP Calculation**: Optional relative likelihood analysis
 
 ### Classification Results
 
 The classification includes:
 
-- **Top Match**: Highest confidence supernova type
-- **Confidence**: Probability score (0-1)
+- **Top Match**: Highest-probability supernova type
+- **Probability**: Score (0-1), with `calibration` beside it
 - **All Matches**: Complete list of predictions with scores
 - **Age Bins** (`dash` only): Temporal classification within each DASH type
 - **RLAP Values** (`dash` only, if `calculateRlap` is true): Relative likelihood ratios
@@ -279,83 +230,10 @@ For `1dCNN_z`, `1dCNN_noz`, `latent_z`, and `latent_noz`, `best_matches[].type` 
 
 ## Notes
 
-- **File Size Limit**: 50MB per file
+- **Request size:** at most the deployment's byte cap (4 MB by default), with
+  a declared `Content-Length`, and one file per request. See
+  [Security](../security.md) for the rate limit and concurrency cap.
+- **Retention:** a spectrum you submit is not stored after its answer is
+  returned. A spectrum fetched by `objectName` is public data and may be kept.
 - **Processing Time**: 1-5 seconds depending on spectrum complexity and model used.
-- **Supported Formats**: FITS, DAT, TXT, LNW, CSV
-- **Wavelength Range**: 3500-10000 Angstroms (configurable)
-- **Redshift Range**: 0.0-2.0 (for known redshifts)
-
-## Common Errors
-
-- 400: Unsupported file format
-
-  ```json
-  { "detail": "Unsupported file format: .foo. Supported formats: FITS, DAT, TXT, LNW, CSV" }
-  ```
-
-- 400: No valid spectrum data found
-
-  ```json
-  { "detail": "No valid spectrum data found in file" }
-  ```
-
-- 400: `modelType` omitted without a `model_id`
-
-  ```json
-  { "detail": "modelType is required." }
-  ```
-
-- 400: unknown `modelType` (not a registry model id)
-
-  ```json
-  { "detail": "Unknown model type: bogus." }
-  ```
-
-- 400: retired `modelType` (a model no longer active in the registry)
-
-  ```json
-  { "detail": "Model type transformer is not available." }
-  ```
-
-- 422: Validation error (missing or malformed `params`)
-
-  ```json
-  { "detail": "Validation failed." }
-  ```
-
-- 422: neither a `file` nor an `objectName` supplied
-
-  ```json
-  { "detail": "No spectrum file or object designation provided" }
-  ```
-
-- 422: the selected WISeREP spectrum cannot be classified as fetched
-
-  ```json
-  { "detail": "spectrum 12345 for '2002er' leaves 42 point(s) inside 4000-9000 Angstroms, below the 100-point minimum" }
-  ```
-
-- 404: the designation holds no public, classifiable spectrum
-
-  ```json
-  { "detail": "No public, classifiable spectrum is available for '2002er'." }
-  ```
-
-- 409: the designation matches more than one object (see
-  [409 Conflict](#error-responses) for the `objects` list)
-
-  ```json
-  { "detail": "Designation '2002e' matches more than one object (SN 2002ea, SN 2002eb). Choose which one to classify." }
-  ```
-
-- 502: WISeREP's spectrum listing could not be read in full
-
-  ```json
-  { "detail": "The spectrum listing for '2002er' could not be read in full, so no epoch was selected." }
-  ```
-
-- 500: WISeREP could not be read within its bounds
-
-  ```json
-  { "detail": "WISeREP service error: export for '2002er' exceeded the 120-second deadline after 3 page(s)" }
-  ```
+- **Supported Formats**: FITS, DAT, TXT, LNW, CSV, ASCII, FLM, SPEC

@@ -77,12 +77,13 @@ class UploadLimits:
         )
 
 
-def _megabytes(n: int) -> str:
+def megabytes(n: int) -> str:
+    """Format a byte count as megabytes, as the limit messages state them."""
     return f"{n / (1024 * 1024):g} MB"
 
 
 def _request_too_large(limits: UploadLimits) -> str:
-    return f"Uploads are limited to {_megabytes(limits.max_request_bytes)} per request"
+    return f"Uploads are limited to {megabytes(limits.max_request_bytes)} per request"
 
 
 def declared_length_refusal(request: Any, limits: UploadLimits) -> str | None:
@@ -160,7 +161,7 @@ class _Budget:
         self.used += n
         if self.used > self.limit:
             raise UploadRefused(
-                f"Uploads are limited to {_megabytes(self.limit)} of spectra per request, "
+                f"Uploads are limited to {megabytes(self.limit)} of spectra per request, "
                 "after unzipping"
             )
 
@@ -279,6 +280,16 @@ BROWSER_KEY_PREFIX = "twins-upload:browser:"
 SLOT_KEY_PREFIX = "twins-upload:slot:"
 
 
+def site_slot_keys() -> list[str]:
+    """Return the cache keys of the site-wide heavy-work slots.
+
+    Twins uploads and API classifications share this pool, so heavy work
+    never occupies more web workers than it allows.
+    """
+    slots = max(1, get_settings().twins_upload_max_concurrent)
+    return [f"{SLOT_KEY_PREFIX}{i}" for i in range(slots)]
+
+
 def browser_lock_key(csrf_cookie: str) -> str:
     """Return the cache key that holds one browser's upload lock.
 
@@ -301,7 +312,6 @@ class UploadGate:
     def __init__(self, csrf_cookie: str | None):
         settings = get_settings()
         self.timeout = settings.twins_upload_lock_seconds
-        self.slots = max(1, settings.twins_upload_max_concurrent)
         self.browser_key = browser_lock_key(csrf_cookie) if csrf_cookie else None
         self.held: list[str] = []
 
@@ -318,8 +328,7 @@ class UploadGate:
                 if not cache.add(self.browser_key, 1, self.timeout):
                     return "browser"
                 self.held.append(self.browser_key)
-            for i in range(self.slots):
-                key = f"{SLOT_KEY_PREFIX}{i}"
+            for key in site_slot_keys():
                 if cache.add(key, 1, self.timeout):
                     self.held.append(key)
                     return None
