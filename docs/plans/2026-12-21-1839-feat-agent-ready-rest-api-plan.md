@@ -228,7 +228,7 @@ This plan covers the REST API area of the Agent surfaces track. The breakdown be
 **Gates on the work**
 
 - The maintainer creates the public `scimma/agent-response-contract` repository with an initial commit, so the machine account can fork it and open PR1.
-- How step 2 reaches DEV. DEV runs a hand-built image of an unmerged branch. A CI-built DEV tag cut from `main` replaces it; a hand-built image carrying both lines keeps it, but that branch has its own session writes in the classify flow, so the no-stored-upload checks of Rollout may need reconciling on such an image. The maintainer decides at deploy time.
+- How step 2 reaches DEV. Decided 2026-12-23: DEV leaves the hand-built image of the unmerged branch and runs an image built from `main` once PR2 merges. That branch rebases across PR2 later, so no image carries both lines and the no-stored-upload checks of Rollout run against `main` as written.
 - What the privacy page says about uploads stored before this change, while the decision on deleting them is open. U11 states what the code does from the change onward; the maintainer supplies the sentence about earlier uploads.
 - PROD is switched on only after a classification has been timed on DEV for each model, because the PROD limit values of KTD6 and KTD8 are set from that measurement.
 
